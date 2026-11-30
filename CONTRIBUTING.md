@@ -82,10 +82,10 @@ To check a change against a real Harness, build its image as described in the Ha
 
 Modules under `src/roller/` follow a strict seven-layer dependency order (each layer may import only from itself and earlier layers):
 
-1. **Data, lock, storage & registries**: `models`, `tasks`, `bundles`, `storage`, `artifacts`, `run_lock`, `redaction`, `option_specs`, `sample_metadata`, `thinking`, `harness_registry`, `usage`, `version`
+1. **Data, lock, storage & registries**: `models`, `tasks`, `bundles`, `storage`, `artifacts`, `run_lock`, `redaction`, `option_specs`, `sample_metadata`, `thinking`, `thinking_capabilities`, `harness_registry`, `usage`, `version`
 2. **Execution backends**: `docker_runtime`, `execution`, `cleanup`, `image_build`, `sandbox`, `sandbox_e2b`, `sandbox_files`
 3. **Wire proxy & protocol capture**: `wire_trace`, `wire_transforms`, `sandbox_wire`, `capture*`, `*_capture`, `messages_bridge`, `responses_bridge`, `token_ids`, `blobs`, `model_protocols`
-4. **Harnesses**: `harnesses/*`, `stirrup_agent` (declaring their own `CLI_OPTIONS`, invoking ACTF/usage converters through `harness_registry`)
+4. **Harnesses**: `harnesses/*`, `stirrup_agent` (declaring their own `CLI_OPTIONS`, `configure` and `run_settings`, which `harness_registry` names, and invoking ACTF/usage converters through it)
 5. **Benches**: `benches/*` (translating YAML configs directly into structured `OptionSpec` namespaces)
 6. **Traces, exports, import & Viewer**: `actf/*`, `sft*`, `compaction_*`, `xtuner_dataset`, `atif`, `hf_dataset`, `hf_redaction`, `integrity`, `importer`, `run_outputs`, `token_dataset`, `viewer/*`
 7. **Orchestration & CLI**: `collector`, `sample_lifecycle`, `conversation`, `cli/*`, `roller/__init__`
@@ -104,16 +104,16 @@ python -m pytest tests/test_fixtures.py
 
 The fixture leaves out task input files, the `results/` output directory and the `provenance` block, described under [Run lifecycle](#run-lifecycle). An agent that a runner script can drive gets them from `BridgeHarness` and `BridgeSession` in `src/roller/harnesses/bridge.py`, which also record the model traffic. Pi, Hermes, OpenCode, DeepSeek and Stirrup subclass them; `src/roller/harnesses/pi.py` only sets the class attributes and overrides `harness_environment`, `turn_options`, `convert_trace`, `extract_usage`, `version_fields` and `settings`.
 
-1. Add the adapter module under `src/roller/harnesses/` with a frozen config dataclass, the Harness class and a `CLI_OPTIONS` tuple of `OptionSpec`s, each with a `yaml_key`. A Harness that runs benches subclasses `InteractiveHarness`, as described under [Bench grading](#bench-grading).
+1. Add the adapter module under `src/roller/harnesses/` with a frozen config dataclass, the Harness class, a `CLI_OPTIONS` tuple of `OptionSpec`s, each with a `yaml_key`, and the two functions `roller collect` calls, `configure` and `run_settings`, described under [Registration](#registration). A Harness that runs benches subclasses `InteractiveHarness`, as described under [Bench grading](#bench-grading).
 2. Add the converter and usage extractor in `src/roller/actf/<name>.py`.
-3. Add a `HarnessCapabilities` entry to `HARNESSES` in `src/roller/harness_registry.py`; `HARNESS_NAMES` follows from it and gives `--harness` its choices.
-4. Wire the CLI, as listed under [CLI wiring](#cli-wiring).
+3. Add one `HarnessCapabilities` entry to `HARNESSES` in `src/roller/harness_registry.py`, keyed by the `--harness` value. `roller collect` and bench run configurations take everything else from it.
+4. Add the name to the `harness` enums of `schemas/task.schema.json` and `schemas/bench-run.schema.json`; `tests/test_examples.py` fails until both list every registered Harness.
 5. Add `docker/<name>/Dockerfile` and its image to `scripts/prebuilt_images.py`.
-6. Test with a fake runtime so the suite needs neither Docker nor a model: `HostRuntime` in `tests/test_fixtures.py` and `FakeRuntime` in `tests/test_pi.py` replace `DockerRuntime.run`, the process boundary in `src/roller/docker_runtime.py`.
+6. Test with a fake runtime so the suite needs neither Docker nor a model: `HostRuntime` in `tests/test_fixtures.py` and `FakeRuntime` in `tests/test_pi.py` replace `DockerRuntime.run`, the process boundary in `src/roller/docker_runtime.py`. `test_harness_fixture_runs_through_roller_collect` there registers the fixture for one test with `patch.dict(HARNESSES, ...)` and runs `roller collect` end to end.
 
 ### Run lifecycle
 
-For every attempt the collector builds a Harness through the factory in `src/roller/cli/collect.py` (the config and the worker slot), calls `run(request, output_dir, attempt)` and finalizes the sample from the `HarnessResult`. A result that is not `ok` is retried up to `--retries` times in the same `output_dir`, so name per-attempt files after `attempt`. An exception raised by `run` is recorded as an `error` result.
+For every attempt the collector builds a Harness as `harness(config, worker_slot)`, from the class and the config of [Registration](#registration), calls `run(request, output_dir, attempt)` and finalizes the sample from the `HarnessResult`. A result that is not `ok` is retried up to `--retries` times in the same `output_dir`, so name per-attempt files after `attempt`. An exception raised by `run` is recorded as an `error` result.
 
 | `HarnessResult` field | Contract |
 | --- | --- |
@@ -130,31 +130,49 @@ A task with `output_dir` expects its files under `results/`; `collect_outputs` a
 
 A Harness module must not import `roller.actf`, which sits in a later layer. It calls `convert_native_trace(name, ...)` and `extract_native_usage(name, ...)` from `roller.harness_registry`, which import the functions named in its registry entry when they are first used. Most converters translate native messages into the message rows `openclaw_events_to_actf` reads and let it build the steps; `src/roller/actf/hermes.py` does this with tool calls, tool results and images.
 
+### Registration
+
+The registry entry names its functions and classes as `module:attribute` strings, which Roller imports when it first uses them, so `roller.harness_registry` never imports an adapter and the layer order holds.
+
 | `HarnessCapabilities` field | Needed | Role |
 | --- | --- | --- |
-| `label` | yes | The name in error messages |
+| `label` | yes | The name in error messages, and the title of the Harness's help group unless `title` is set |
+| `harness` | yes | `module:Class` of the Harness |
+| `configure` | yes | `module:function` called as `configure(args, inputs)` for a selected Harness; returns its config |
+| `run_settings` | yes | `module:function` called as `run_settings(args, config, inputs)`; returns the settings recorded in `info.json` and the run lock, so that `--resume` refuses to mix samples collected with different settings |
+| `default_image` | yes | `module:CONSTANT` of the pinned image; `ROLLER_<NAME>_IMAGE`, `--docker-image` and `--<name>-image` override it |
+| `cli_options` | no | `module:CLI_OPTIONS`, listed in the Harness's own help group of `roller collect` and mapped to `harness.extra` in bench run configurations |
 | `trace_converter` | yes | `module:function` that writes ACTF from the native trace and returns it |
 | `usage_extractor` | yes | `module:function` that returns the usage totals from the native trace |
+| `title` | no | The help group title, when it differs from `label` |
+| `api_flag` | no | The prefix of `--<api_flag>-api-base` and `--<api_flag>-api-key-env`; the Harness name by default |
+| `base_url_env`, `api_key_env` | no | The host variables the API base and key default to; `OPENAI_BASE_URL` and `OPENAI_API_KEY` by default. An empty `api_key_env` means the Harness takes neither flag |
+| `api_protocol` | no | The `model.api_protocol` a bench run configuration may name |
 | `capture_reader`, `capture_reader_kwargs` | with `--capture-calls` | Reads native evidence for Call capture, as `roller.bridge_capture:read_bridge_native` does for bridge Harnesses |
 | `compaction_mode` | no | How the SFT export finds context compaction in the trace; `request` by default |
 | `allows_raw_only_actf` | no | Accept an `ok` sample whose ACTF conversion is recorded as unavailable |
 | `attach_images` | no | The agent accepts `files.attach_images` on a user message |
 | `chat_completions`, `cache_trace` | no | The path `--token-ids` records under the API base, and whether a cache trace is required |
 
+`inputs` is a `HarnessInputs` from `roller.harness_registry`: the image, the API base and key variable Roller resolved for the Harness from `--api-base`, `--<api_flag>-api-base` and the environment, the container user, whether the run uses a remote sandbox, the requests, the `--harness` override, the `--thinking-capabilities` profile, and, for `run_settings`, the sandbox run. The config needs these fields, which `roller collect` reads or replaces:
+
+| Config field | Role |
+| --- | --- |
+| `docker_image`, `workspace_container_path`, `preflight_image_digest` | Replaced for each task: the task's own image, its workspace, and the image ID the preflight saw |
+| `pass_env` | Host variables passed into the container; checked before the first rollout |
+| `api_key_env` | The host variable holding the API key, checked before the first rollout unless the entry's `api_key_env` is empty |
+| `sandbox_run` | Optional. Set for a remote sandbox |
+
 ### CLI wiring
 
-Every Harness is listed by name in these places; follow the `pi` entries:
+`roller collect` takes the `--harness` choice, the Harness's help group, `--<name>-image`, `--<api_flag>-api-base` and `--<api_flag>-api-key-env`, the image and API defaults, the config, the run lock settings and the Harness class from the registry entry, and bench run configurations take `harness.id`, `harness.extra` and `model.api_protocol` from it. What is left to name by hand:
 
 | File | What to add |
 | --- | --- |
-| `src/roller/harnesses/__init__.py` | The `CLI_OPTIONS` in `HARNESS_CLI_OPTIONS`, the model protocol in `HARNESS_API_PROTOCOL` (checked by `roller bench run`), and the classes in `__all__` |
-| `src/roller/cli/parser.py` | The help group in `_HARNESS_GROUP_LABELS`, and the `--<name>-image`, `--<name>-api-base` and `--<name>-api-key-env` overrides for mixed-Harness task files |
-| `src/roller/option_specs.py`, `src/roller/benches/run_config.py` | Those three overrides in `COLLECT_ONLY_FLAGS`, and their defaults in the run configuration namespace |
-| `src/roller/cli/harness_setup.py` | In `build_harness_setup`: the API base, the API key variable, the `ROLLER_<NAME>_IMAGE` default, the config built from the parsed options, and the reasoning effort check. In `build_harness_configurations`: the settings recorded in `info.json` and in the run lock, so `--resume` refuses to mix samples collected with different settings |
-| `src/roller/cli/collect.py` | The class in the `harness_types` factory. It replaces `docker_image`, `workspace_container_path` and `preflight_image_digest` in the config for each task, so the config needs those three fields |
 | `schemas/task.schema.json`, `schemas/bench-run.schema.json` | The name in the `harness` enums |
+| `src/roller/cli/preflight.py` | Only for a Harness that runs in a remote sandbox: its name where `resolve_tasks_and_requests` lists the Harnesses a remote sandbox supports |
 
-`tests/test_bench_run_config.py` fails while a `roller collect` flag is neither mapped to a YAML key nor in `COLLECT_ONLY_FLAGS`, and `tests/test_examples.py` fails while the task schema's enum differs from `HARNESS_NAMES`.
+`tests/test_bench_run_config.py` fails while a `roller collect` flag is neither mapped to a YAML key nor collect-only, and `tests/test_examples.py` fails while a schema's enum differs from `HARNESSES`.
 
 ### Interactive sessions
 

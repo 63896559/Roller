@@ -12,12 +12,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 
 PROJECT = Path(__file__).resolve().parents[1]
 # Stirrup runs one prompt with its agent outside the container, so it is not a
 # user simulator and the matrix of multi-turn coverage cases leaves it out.
-MATRIX_HARNESSES = tuple(name for name in HARNESS_NAMES if name != "stirrup")
+MATRIX_HARNESSES = tuple(name for name in HARNESSES if name != "stirrup")
 
 
 class CoverageExamplesTests(unittest.TestCase):

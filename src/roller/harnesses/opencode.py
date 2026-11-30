@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from roller.harness_registry import convert_native_trace, extract_native_usage
+from roller.harness_registry import (
+    HarnessInputs,
+    convert_native_trace,
+    extract_native_usage,
+)
 from roller.harnesses.bridge import (
     BridgeHarness,
     BridgeSession,
+    bridge_options,
     validate_bridge_config,
     validate_step_limits,
 )
@@ -16,6 +22,7 @@ from roller.models import RunRequest
 from roller.native_images import attached_images
 from roller.sandbox import SandboxRun
 from roller.thinking import normalize_thinking, resolve_thinking
+from roller.thinking_capabilities import validate_thinking_requests
 
 OPENCODE_VERSION = "1.19.6"
 DEFAULT_OPENCODE_IMAGE = "roller-opencode:1.19.6"
@@ -337,3 +344,65 @@ def _opencode_cli_options():
 
 
 CLI_OPTIONS = _opencode_cli_options()
+
+
+def configure(args: argparse.Namespace, inputs: HarnessInputs) -> OpenCodeConfig:
+    config = OpenCodeConfig(
+        **bridge_options(args, inputs),
+        remote_sandbox=inputs.remote,
+        max_steps=args.opencode_max_steps,
+        context_length=args.opencode_context_length,
+        output_tokens=args.opencode_output_tokens,
+        vision=args.opencode_vision,
+        native_tools=args.opencode_native_tools,
+        deny_tools=tuple(args.opencode_deny_tool),
+    )
+    validate_thinking_requests(
+        inputs.requests,
+        cli_harness=inputs.cli_harness,
+        harness="opencode",
+        api_base=config.api_base or "https://api.openai.com/v1",
+        default_effort=config.reasoning_effort,
+        effort_validator=opencode_effort,
+        capabilities=inputs.thinking_capabilities,
+    )
+    return config
+
+
+def run_settings(
+    args: argparse.Namespace, config: OpenCodeConfig, inputs: HarnessInputs
+) -> dict[str, object]:
+    return {
+        **(
+            inputs.sandbox_run.target.provenance()
+            if inputs.sandbox_run is not None
+            else {
+                "docker_image": inputs.image,
+                "container_user": args.container_user,
+                "network": args.network,
+            }
+        ),
+        "api_base": inputs.api_base or "https://api.openai.com/v1",
+        "api_key_env": inputs.api_key_env,
+        "reasoning_effort": args.thinking,
+        "max_steps": args.opencode_max_steps,
+        "opencode_version": OPENCODE_VERSION,
+        "context_length": args.opencode_context_length,
+        "output_tokens": args.opencode_output_tokens,
+        "vision": args.opencode_vision,
+        **config.tool_selection,
+        "api_mode": "chat_completions",
+        "wire_trace": args.wire_trace,
+        "keep_thinking": args.keep_thinking,
+        "pass_env_names": list(config.pass_env),
+        "compaction": {"auto": False, "prune": False},
+        **(
+            {
+                "capture_calls": True,
+                "capture_debug": args.capture_debug,
+                "subagent_profile_policy": "explore-tool-restrictions/v1",
+            }
+            if config.capture_calls
+            else {}
+        ),
+    }

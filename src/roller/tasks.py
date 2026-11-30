@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 from roller.models import (
     ContainerImageBuild,
     ContextFile,
@@ -39,9 +39,9 @@ class TaskFormatError(ValueError):
 def _parse_harness(value: Any, index: int, field_name: str) -> str:
     if value is None:
         return "openclaw"
-    if not isinstance(value, str) or value.strip() not in HARNESS_NAMES:
+    if not isinstance(value, str) or value.strip() not in HARNESSES:
         raise TaskFormatError(
-            f"task {index}: {field_name} must be one of {', '.join(HARNESS_NAMES)}"
+            f"task {index}: {field_name} must be one of {', '.join(HARNESSES)}"
         )
     return value.strip()
 
@@ -339,10 +339,8 @@ def _parse_image_build(
     if not isinstance(dockerfile, str) or not dockerfile.strip():
         raise TaskFormatError(f"{label}.dockerfile must be non-empty Dockerfile source")
     harness = value.get("harness")
-    if not isinstance(harness, str) or harness not in HARNESS_NAMES:
-        raise TaskFormatError(
-            f"{label}.harness must be one of {', '.join(HARNESS_NAMES)}"
-        )
+    if not isinstance(harness, str) or harness not in HARNESSES:
+        raise TaskFormatError(f"{label}.harness must be one of {', '.join(HARNESSES)}")
     build_args = value.get("args", {})
     if not isinstance(build_args, dict) or not all(
         isinstance(key, str) and isinstance(item, (str, int, float, bool))

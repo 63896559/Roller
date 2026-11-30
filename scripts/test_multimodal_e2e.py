@@ -20,7 +20,7 @@ import zlib
 from pathlib import Path
 
 from roller.cli import _build_parser, _collect
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 
 READ = (
     "with your image-capable file viewing tool; do not inspect pixels with "
@@ -123,7 +123,7 @@ def audit(run: Path, case: str, media: Path) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--harness", choices=HARNESS_NAMES, required=True)
+    parser.add_argument("--harness", choices=tuple(HARNESSES), required=True)
     parser.add_argument("--api-base", required=True)
     parser.add_argument("--api-key-env", required=True)
     parser.add_argument(

@@ -930,7 +930,7 @@ class HermesCliTests(unittest.TestCase):
                 patch(
                     "roller.cli.collect._docker_preflight", return_value="sha256:test"
                 ),
-                patch("roller.cli.collect.HermesHarness", side_effect=make),
+                patch("roller.harnesses.hermes.HermesHarness", side_effect=make),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(_collect(_build_parser().parse_args(command)), 0)

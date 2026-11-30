@@ -6,7 +6,7 @@ import unittest
 from copy import deepcopy
 from pathlib import Path
 
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 from roller.models import RunRequest, Task, TaskBundle
 from roller.run_lock import (
     LEGACY_MIGRATION_FILENAME,
@@ -330,9 +330,7 @@ class RunLockTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "lock.json"
-            expected = {
-                "execution": {name: {"thinking": "high"} for name in HARNESS_NAMES}
-            }
+            expected = {"execution": {name: {"thinking": "high"} for name in HARNESSES}}
             recorded = deepcopy(expected)
             for settings in recorded["execution"].values():
                 settings["external_thinking"] = "off"

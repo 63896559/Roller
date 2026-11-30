@@ -492,13 +492,15 @@ class StirrupConfigTests(unittest.TestCase):
             parser = _build_parser()
             with (
                 patch.dict(os.environ, {"OPENAI_API_KEY": "k"}),
-                patch("roller.cli.preflight._stirrup_installed", return_value=False),
+                patch(
+                    "roller.harnesses.stirrup._stirrup_installed", return_value=False
+                ),
                 self.assertRaisesRegex(ValueError, r"roller-agent\[stirrup\]"),
             ):
                 _collect(parser.parse_args(argv))
             with (
                 patch.dict(os.environ, {"OPENAI_API_KEY": "k"}),
-                patch("roller.cli.preflight._stirrup_installed", return_value=True),
+                patch("roller.harnesses.stirrup._stirrup_installed", return_value=True),
                 patch("sys.stdout"),
             ):
                 self.assertEqual(_collect(parser.parse_args(argv)), 0)

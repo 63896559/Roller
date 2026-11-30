@@ -267,3 +267,7 @@ class ContainerCommands:
             logger, self.config.docker_image, self.config.preflight_image_digest, digest
         )
         return digest
+
+
+def deduplicate(values: Sequence[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(value for value in values if value))

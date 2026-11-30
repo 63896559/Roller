@@ -189,7 +189,9 @@ class CliGatewayPortTests(unittest.TestCase):
             patch("roller.cli.collect._docker_preflight", return_value="image-id")
         )
         patches.enter_context(
-            patch("roller.cli.collect.OpenClawHarness", side_effect=self._harness)
+            patch(
+                "roller.harnesses.openclaw.OpenClawHarness", side_effect=self._harness
+            )
         )
 
     def _harness(self, config, slot):

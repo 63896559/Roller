@@ -1,20 +1,27 @@
 from __future__ import annotations
 
+import argparse
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from roller.harness_registry import convert_native_trace, extract_native_usage
+from roller.harness_registry import (
+    HarnessInputs,
+    convert_native_trace,
+    extract_native_usage,
+)
 from roller.harnesses.bridge import (
     BridgeHarness,
     BridgeSession,
+    bridge_options,
     validate_bridge_config,
     validate_step_limits,
 )
 from roller.harnesses.container import PROXY_ENV_NAMES as COMMON_ENV_NAMES
 from roller.native_images import attached_images
 from roller.thinking import normalize_thinking, resolve_thinking
+from roller.thinking_capabilities import validate_thinking_requests
 
 logger = logging.getLogger(__name__)
 PI_VERSION = "1.6.1"
@@ -200,3 +207,53 @@ def _pi_cli_options():
 
 
 CLI_OPTIONS = _pi_cli_options()
+
+
+def configure(args: argparse.Namespace, inputs: HarnessInputs) -> PiConfig:
+    config = PiConfig(
+        **bridge_options(args, inputs),
+        max_steps=args.pi_max_steps,
+        context_length=args.pi_context_length,
+        output_tokens=args.pi_output_tokens,
+        input_modalities=tuple(args.pi_input_modalities.split(",")),
+    )
+    validate_thinking_requests(
+        inputs.requests,
+        cli_harness=inputs.cli_harness,
+        harness="pi",
+        api_base=config.api_base or "https://api.openai.com/v1",
+        default_effort=config.reasoning_effort,
+        effort_validator=pi_effort,
+        capabilities=inputs.thinking_capabilities,
+    )
+    return config
+
+
+def run_settings(
+    args: argparse.Namespace, config: PiConfig, inputs: HarnessInputs
+) -> dict[str, object]:
+    return {
+        "docker_image": inputs.image,
+        "container_user": args.container_user,
+        "network": args.network,
+        "api_base": inputs.api_base or "https://api.openai.com/v1",
+        "api_key_env": inputs.api_key_env,
+        "reasoning_effort": config.reasoning_effort,
+        "max_steps": args.pi_max_steps,
+        "pi_version": PI_VERSION,
+        "context_length": args.pi_context_length,
+        "output_tokens": args.pi_output_tokens,
+        "input_modalities": list(config.input_modalities),
+        "tools": list(PI_TOOLS),
+        "api_mode": "chat_completions",
+        "wire_trace": args.wire_trace,
+        "keep_thinking": args.keep_thinking,
+        "pass_env_names": list(config.pass_env),
+        "compaction": {"auto": False},
+        "retry_count": 0,
+        **(
+            {"capture_calls": True, "capture_debug": args.capture_debug}
+            if config.capture_calls
+            else {}
+        ),
+    }

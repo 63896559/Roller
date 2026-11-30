@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 from roller.redaction import normalize_anthropic_base_url
-from roller.thinking import THINKING_LEVELS
+from roller.thinking import THINKING_LEVELS, resolve_thinking
 
 SCHEMA_VERSION = "roller.thinking-capabilities/v1"
-PROFILE_HARNESSES = frozenset(HARNESS_NAMES)
 
 
 def _endpoint(value: str | None, harness: str) -> str | None:
@@ -113,7 +113,7 @@ def load_thinking_capabilities(path: Path) -> ThinkingCapabilities:
         efforts = row.get("supported_efforts")
         if not isinstance(harness, str) or not harness.strip():
             raise ValueError(f"{label}.harness must be a non-empty string")
-        if harness not in PROFILE_HARNESSES:
+        if harness not in HARNESSES:
             raise ValueError(
                 f"{label}.harness has no capability-profile integration: {harness!r}"
             )
@@ -149,3 +149,32 @@ def load_thinking_capabilities(path: Path) -> ThinkingCapabilities:
             )
         )
     return ThinkingCapabilities(tuple(profiles))
+
+
+def validate_thinking_requests(
+    requests: Sequence[Any],
+    *,
+    cli_harness: str | None,
+    harness: str,
+    api_base: str | None | Callable[[str], str | None],
+    default_effort: str | None,
+    effort_validator: Callable[[str | None], str | None],
+    capabilities: ThinkingCapabilities | None,
+) -> None:
+    def validate(model: str, selected: str | None) -> None:
+        effort = resolve_thinking(selected, default_effort)
+        effort_validator(effort)
+        if capabilities is not None:
+            capabilities.validate(
+                harness=harness,
+                model=model,
+                api_base=api_base(model) if callable(api_base) else api_base,
+                effort=effort,
+            )
+
+    for request in requests:
+        if (cli_harness or request.task.harness) == harness:
+            validate(request.model, request.task.thinking)
+        spec = request.task.user_simulator
+        if spec is not None and spec.harness == harness:
+            validate(spec.model or request.model, spec.thinking)

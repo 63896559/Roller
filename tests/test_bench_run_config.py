@@ -20,7 +20,7 @@ from roller.benches.run_config import (
     temporary_environment,
 )
 from roller.cli import _bench, _build_parser
-from roller.harnesses import HARNESS_CLI_OPTIONS
+from roller.harness_registry import HARNESSES, harness_options, override_options
 from roller.option_specs import BENCH_STRUCTURED_FLAGS, EXECUTION_OPTIONS
 
 
@@ -61,16 +61,20 @@ class BenchRunConfigTests(unittest.TestCase):
         } - {"-h"} | {"--help"}
         mapped = set(BENCH_STRUCTURED_FLAGS)
         mapped.update(opt.flag for opt in EXECUTION_OPTIONS)
-        for options in HARNESS_CLI_OPTIONS.values():
-            mapped.update(opt.flag for opt in options if opt.yaml_key is not None)
+        collect_only = set(COLLECT_ONLY_FLAGS)
+        for name in HARNESSES:
+            mapped.update(
+                opt.flag for opt in harness_options(name) if opt.yaml_key is not None
+            )
+            collect_only.update(opt.flag for opt in override_options(name))
         for adapter in list_benches():
             mapped.update(
                 opt.flag for opt in adapter.cli_options if opt.yaml_key is not None
             )
 
-        self.assertEqual(collect - mapped - COLLECT_ONLY_FLAGS, set())
-        self.assertEqual(mapped & COLLECT_ONLY_FLAGS, set())
-        self.assertEqual((mapped | COLLECT_ONLY_FLAGS) - collect, set())
+        self.assertEqual(collect - mapped - collect_only, set())
+        self.assertEqual(mapped & collect_only, set())
+        self.assertEqual((mapped | collect_only) - collect, set())
 
     def test_maps_capture_launch_and_config_set_options(self) -> None:
         cases = {

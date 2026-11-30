@@ -22,6 +22,7 @@ from fixture_sandbox import FixtureProvider
 
 from roller.benches import BenchFormatError, binding_from_task_row, grading
 from roller.benches.run_report import generate_bench_report
+from roller.cli import main
 from roller.collector import CollectionConfig, Collector
 from roller.docker_runtime import DockerRuntime
 from roller.harness_registry import HARNESSES
@@ -169,6 +170,63 @@ class FixtureTests(unittest.TestCase):
         summary = json.loads((run_dir / "info.json").read_text())["summary"]
         self.assertEqual(summary["ok"], 1)
         self.assertEqual(summary["usage"]["total_tokens"], 36)
+
+    def test_harness_fixture_runs_through_roller_collect(self) -> None:
+        container = self.root / "container"
+
+        class Runtime(HostRuntime):
+            def __init__(self) -> None:
+                super().__init__(container)
+
+        tasks = self.root / "tasks.jsonl"
+        tasks.write_text(json.dumps({"id": "done", "prompt": "first"}) + "\n")
+        output = self.root / "runs"
+        with (
+            patch.object(fixture_harness, "DockerRuntime", Runtime),
+            patch("roller.cli.collect._docker_preflight", return_value="sha256:image"),
+            patch.dict("os.environ", {"FIXTURE_KEY": "key"}),
+            self.assertRaises(SystemExit) as exit,
+        ):
+            main(
+                [
+                    "collect",
+                    "--tasks",
+                    str(tasks),
+                    "--harness",
+                    "fixture",
+                    "--model",
+                    "provider/model",
+                    "--fixture-api-key-env",
+                    "FIXTURE_KEY",
+                    "--output",
+                    str(output),
+                    "--run-name",
+                    "fixture",
+                ]
+            )
+
+        self.assertEqual(exit.exception.code, 0)
+        run_dir = output / "fixture"
+        sample = json.loads(
+            next(run_dir.glob("samples/*/00000000_done/info.json")).read_text()
+        )
+        self.assertEqual((sample["status"], sample["harness"]), ("ok", "fixture"))
+        settings = {
+            "docker_image": "roller-fixture:1.0.0",
+            "api_base": "https://api.openai.com/v1",
+            "api_key_env": "FIXTURE_KEY",
+            "keep_thinking": True,
+        }
+        lock = json.loads((run_dir / "lock.json").read_text())
+        self.assertEqual(
+            lock["execution"]["fixture"],
+            {**settings, "docker_image_digest": "sha256:image"},
+        )
+        info = json.loads((run_dir / "info.json").read_text())
+        self.assertEqual(
+            info["configuration"]["fixture"],
+            {**settings, "docker_image_digest": "sha256:image"},
+        )
 
     def test_bench_fixture_is_collected_graded_and_reported(self) -> None:
         bench_root = self.root / "bench"

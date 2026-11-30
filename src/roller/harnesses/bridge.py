@@ -9,6 +9,7 @@ reuses the container lifecycle with its agent in the collecting process.
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import os
@@ -36,15 +37,18 @@ from roller.execution import (
     WorkspaceBackend,
     stage_sandbox_inputs,
 )
+from roller.harness_registry import HarnessInputs
 from roller.harnesses.base import InteractiveHarness, InteractiveSession, TurnResult
 from roller.harnesses.container import (
     CONTEXT_CONTAINER_PATH,
     ENV_NAME,
     INPUTS_CONTAINER_PATH,
     OUTPUTS_CONTAINER_PATH,
+    PROXY_ENV_NAMES,
     WORKSPACE_INPUT_CONTAINER_PATH,
     build_provenance,
     collect_outputs,
+    deduplicate,
     docker_run_args,
     host_api_key,
     host_environment,
@@ -905,3 +909,23 @@ class BridgeHarness(InteractiveHarness):
         except Exception as exc:
             status, error = "error", session.redact(str(exc))
         return session.finish(status, error)
+
+
+def bridge_options(args: argparse.Namespace, inputs: HarnessInputs) -> dict[str, Any]:
+    """The config fields every bridge Harness takes from the same options."""
+    return dict(
+        docker_image=inputs.image,
+        container_user=inputs.container_user,
+        network=args.network,
+        api_base=inputs.api_base,
+        api_key_env=inputs.api_key_env,
+        pass_env=deduplicate((*PROXY_ENV_NAMES, *args.pass_env)),
+        reasoning_effort=args.thinking,
+        wire_trace_mode=args.wire_trace,
+        capture_calls=args.capture_calls,
+        token_ids=args.token_ids,
+        capture_debug=args.capture_debug,
+        keep_thinking=args.keep_thinking,
+        keep_container_on_error=args.keep_container_on_error,
+        docker_binary=args.docker_binary,
+    )

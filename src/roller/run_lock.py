@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 from roller.models import RunRequest
 from roller.redaction import redact_sensitive_values
 from roller.storage import atomic_write_json
@@ -207,7 +207,7 @@ def _comparable_lock(lock: Any) -> Any:
     if not isinstance(lock, dict) or not isinstance(lock.get("execution"), dict):
         return lock
     execution = dict(lock["execution"])
-    for name in HARNESS_NAMES:
+    for name in HARNESSES:
         settings = execution.get(name)
         if not isinstance(settings, dict):
             continue

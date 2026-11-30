@@ -13,7 +13,7 @@ from pathlib import Path
 
 from roller.capture import native_directory, read_jsonl, validate_capture
 from roller.cli import _build_parser, _collect
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 from roller.model_protocols import tool_call_ids
 from roller.opencode_capture import native_messages
 
@@ -350,7 +350,7 @@ def main():
     parser.add_argument(
         "--model", help="default: gpt-5.5 for Codex/OpenClaw, claude-opus-5 otherwise"
     )
-    parser.add_argument("--harness", choices=HARNESS_NAMES, default="claude-code")
+    parser.add_argument("--harness", choices=tuple(HARNESSES), default="claude-code")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cases", nargs="+", choices=list(CASES), default=list(CASES))
     parser.add_argument(

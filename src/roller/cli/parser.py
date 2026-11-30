@@ -6,8 +6,12 @@ import argparse
 
 from roller import importer as importer_module
 from roller.benches import list_benches
-from roller.harness_registry import HARNESS_NAMES
-from roller.harnesses import HARNESS_CLI_OPTIONS
+from roller.harness_registry import (
+    HARNESSES,
+    api_overrides,
+    harness_options,
+    image_override,
+)
 from roller.option_specs import (
     BENCH_SELECTION_OPTIONS,
     EXECUTION_CORE_OPTIONS,
@@ -16,17 +20,6 @@ from roller.option_specs import (
 )
 from roller.version import __version__
 from roller.viewer import DEFAULT_PORT as VIEWER_DEFAULT_PORT
-
-_HARNESS_GROUP_LABELS = (
-    ("openclaw", "OpenClaw"),
-    ("hermes", "Hermes"),
-    ("opencode", "OpenCode"),
-    ("deepseek", "DeepSeek"),
-    ("pi", "Pi"),
-    ("stirrup", "Stirrup"),
-    ("codex", "Codex"),
-    ("claude-code", "Claude Code"),
-)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -327,7 +320,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     collect.add_argument(
         "--harness",
-        choices=HARNESS_NAMES,
+        choices=tuple(HARNESSES),
         default=None,
         help="default/override task-agent harness (task 'harness' is used when omitted)",
     )
@@ -362,20 +355,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "environment variable or Roller's pinned Harness image"
         ),
     )
-    for flag, label in (
-        ("--openclaw-image", "OpenClaw image override (for mixed Harness runs)"),
-        ("--codex-image", "Codex image override (for mixed Harness runs)"),
-        ("--hermes-image", "Hermes image override (for mixed Harness runs)"),
-        ("--opencode-image", "OpenCode image override (for mixed Harness runs)"),
-        ("--deepseek-image", "DeepSeek image override (for mixed Harness runs)"),
-        ("--pi-image", "Pi image override (for mixed Harness runs)"),
-        (
-            "--stirrup-image",
-            "Stirrup code execution image override (for mixed Harness runs)",
-        ),
-        ("--claude-code-image", "Claude Code image override (for mixed Harness runs)"),
-    ):
-        runtime.add_argument(flag, help=label)
+    register_options(runtime, (image_override(name) for name in HARNESSES))
     register_options(runtime, EXECUTION_RUNTIME_OPTIONS)
 
     api = collect.add_argument_group("Harness API")
@@ -388,27 +368,6 @@ def _build_parser() -> argparse.ArgumentParser:
             "full /v1/messages endpoint for Claude Code; defaults to the Harness env"
         ),
     )
-    for flag, help_text in (
-        (
-            "--hermes-api-base",
-            "Hermes-only OpenAI-compatible Chat Completions API base",
-        ),
-        ("--hermes-api-key-env", "Hermes-only API key environment variable"),
-        ("--opencode-api-base", "OpenCode-only Chat Completions API base"),
-        ("--deepseek-api-base", "DeepSeek-only Chat Completions API base"),
-        ("--pi-api-base", "Pi-only Chat Completions API base"),
-        ("--opencode-api-key-env", "OpenCode-only API key environment variable"),
-        ("--deepseek-api-key-env", "DeepSeek-only API key environment variable"),
-        ("--pi-api-key-env", "Pi-only API key environment variable"),
-        ("--stirrup-api-base", "Stirrup-only Chat Completions API base"),
-        ("--stirrup-api-key-env", "Stirrup-only API key environment variable"),
-        ("--codex-api-base", "Codex-only API base override (for mixed Harness runs)"),
-        (
-            "--claude-api-base",
-            "Claude Code-only API base override (for mixed Harness runs)",
-        ),
-    ):
-        api.add_argument(flag, help=help_text)
     api.add_argument(
         "--api-key-env",
         help=(
@@ -416,15 +375,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "OPENAI_API_KEY for Codex/Hermes/OpenCode and ANTHROPIC_API_KEY for Claude Code"
         ),
     )
-    api.add_argument(
-        "--codex-api-key-env", help="Codex-only API key environment variable"
-    )
-    api.add_argument(
-        "--claude-api-key-env", help="Claude Code-only API key environment variable"
-    )
+    for name in HARNESSES:
+        register_options(api, api_overrides(name))
 
-    for harness_id, group_title in _HARNESS_GROUP_LABELS:
-        group = collect.add_argument_group(group_title)
-        register_options(group, HARNESS_CLI_OPTIONS[harness_id])
+    for name, capability in HARNESSES.items():
+        group = collect.add_argument_group(capability.title or capability.label)
+        register_options(group, harness_options(name))
 
     return parser

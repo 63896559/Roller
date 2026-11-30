@@ -459,30 +459,6 @@ COLLECT_ONLY_FLAGS = frozenset(
         "--task-timeouts",
         # Logging is configured from the ``bench run`` arguments before the file is read.
         "--log-level",
-        # Per-Harness overrides for mixed-Harness task files. A run configuration has one
-        # Harness, set through ``harness.image``, ``model.base_url`` and ``model.api_key_env``.
-        "--openclaw-image",
-        "--codex-image",
-        "--claude-code-image",
-        "--hermes-image",
-        "--opencode-image",
-        "--deepseek-image",
-        "--pi-image",
-        "--stirrup-image",
-        "--codex-api-base",
-        "--claude-api-base",
-        "--hermes-api-base",
-        "--opencode-api-base",
-        "--deepseek-api-base",
-        "--pi-api-base",
-        "--stirrup-api-base",
-        "--codex-api-key-env",
-        "--claude-api-key-env",
-        "--hermes-api-key-env",
-        "--opencode-api-key-env",
-        "--deepseek-api-key-env",
-        "--pi-api-key-env",
-        "--stirrup-api-key-env",
     }
 )
 
