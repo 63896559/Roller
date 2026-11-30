@@ -21,6 +21,11 @@ def test_generated_script_names_every_subcommand() -> None:
         assert "_complete" in text
         assert f"roller completion {shell}" in text
 
+    bash_script = script("bash")
+    # The current word is passed separately; including it in the context would
+    # break positional-argument completion (e.g. `roller completion <shell>`).
+    assert "${COMP_WORDS[@]:1:COMP_CWORD-1}" in bash_script
+
 
 def test_candidates_at_top_level() -> None:
     top = candidates([], "")
@@ -44,6 +49,11 @@ def test_candidates_fixed_choices_come_from_the_parser() -> None:
         "tokens",
         "xtuner",
     }
+
+
+def test_candidates_positional_choices() -> None:
+    assert set(candidates(["completion"], "")) == set(SHELLS)
+    assert candidates(["completion", "bash"], "") == []
 
 
 def test_candidates_options_and_unknown_command() -> None:

@@ -54,6 +54,15 @@ def _action_for(parser: argparse.ArgumentParser, token: str) -> argparse.Action 
     return None
 
 
+def _positional_actions(parser: argparse.ArgumentParser) -> list[argparse.Action]:
+    return [
+        action
+        for action in parser._actions
+        if not action.option_strings
+        and not isinstance(action, argparse._SubParsersAction)
+    ]
+
+
 def candidates(words: Sequence[str], current: str) -> list[str]:
     """Completion candidates for ``words`` (context) and ``current`` (typed word)."""
     parser = _parser()
@@ -76,6 +85,14 @@ def candidates(words: Sequence[str], current: str) -> list[str]:
 
     if current.startswith("-"):
         return _option_strings(subparser)
+
+    # Positional arguments with fixed choices (e.g. `roller completion <shell>`)
+    # must be offered as well; otherwise Tab stays empty for those commands.
+    supplied = sum(1 for word in words[1:] if not word.startswith("-"))
+    positionals = _positional_actions(subparser)
+    if supplied < len(positionals) and positionals[supplied].choices:
+        return [str(choice) for choice in positionals[supplied].choices]
+
     if len(words) == 1:
         nested = _subcommands(subparser)
         result = list(nested.choices) if nested is not None else []
@@ -100,7 +117,7 @@ _{prog}_completion() {{
         return
     fi
     local deeper
-    deeper=$({prog} _complete bash -- "${{COMP_WORDS[@]:1:$COMP_CWORD}}" "${{cur}}")
+    deeper=$({prog} _complete bash -- "${{COMP_WORDS[@]:1:COMP_CWORD-1}}" "${{cur}}")
     COMPREPLY=( $(compgen -W "${{deeper}}" -- "${{cur}}") )
 }}
 complete -F _{prog}_completion {prog}
