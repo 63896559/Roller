@@ -19,6 +19,7 @@ Left out, and needed before a real task list works: task input files and the
 
 from __future__ import annotations
 
+import argparse
 import subprocess
 import time
 import uuid
@@ -28,6 +29,7 @@ from pathlib import Path
 from roller.docker_runtime import DockerRuntime, remove_container
 from roller.harness_registry import (
     HarnessCapabilities,
+    HarnessInputs,
     convert_native_trace,
     extract_native_usage,
 )
@@ -35,13 +37,26 @@ from roller.harnesses.base import InteractiveHarness, InteractiveSession, TurnRe
 from roller.harnesses.container import error_text, host_api_key
 from roller.models import HarnessResult, RunRequest
 
-# CHANGE: this entry goes into HARNESSES in src/roller/harness_registry.py, with
-# the paths of your converter and usage extractor in roller.actf.<name>.
+# CHANGE: this entry goes into HARNESSES in src/roller/harness_registry.py, keyed
+# by the --harness value. Its references become roller.harnesses.<name>:... and
+# roller.actf.<name>:..., and `roller collect` derives the rest from it: the
+# --harness choice, the option group, --<name>-image, --<name>-api-base and
+# --<name>-api-key-env, and the bench run configuration keys.
 CAPABILITIES = HarnessCapabilities(
     "Fixture Agent",
+    harness="fixture_harness:FixtureHarness",
+    configure="fixture_harness:configure",
+    run_settings="fixture_harness:run_settings",
+    default_image="fixture_harness:DEFAULT_FIXTURE_IMAGE",
+    cli_options="fixture_harness:CLI_OPTIONS",
     trace_converter="fixture_actf:convert_fixture_trace",
     usage_extractor="fixture_actf:extract_fixture_usage",
+    # CHANGE: the model protocol your agent speaks, for bench run configurations.
+    api_protocol="openai-completions",
 )
+
+# CHANGE: your image; ROLLER_<NAME>_IMAGE and --<name>-image override it.
+DEFAULT_FIXTURE_IMAGE = "roller-fixture:1.0.0"
 
 # CHANGE: where your agent writes its native trace inside the container.
 JOURNAL = "/roller/fixture/journal.jsonl"
@@ -51,10 +66,14 @@ JOURNAL = "/roller/fixture/journal.jsonl"
 class FixtureConfig:
     # CHANGE: your image and the settings your agent takes. Each setting that
     # users choose also needs an OptionSpec in CLI_OPTIONS below.
-    docker_image: str = "roller-fixture:1.0.0"
+    docker_image: str = DEFAULT_FIXTURE_IMAGE
     api_base: str = "https://api.openai.com/v1"
     api_key_env: str = "OPENAI_API_KEY"
     keep_thinking: bool = True
+    # Host variables passed into the container, which `roller collect` checks
+    # are set before the first rollout. CHANGE: pass --pass-env and the
+    # variables your agent needs, as roller.harnesses.container.PROXY_ENV_NAMES.
+    pass_env: tuple[str, ...] = ()
     # `roller collect` replaces these three per task, so keep their names: a
     # task's own image, its workspace (where bench graders run), and the image
     # ID the preflight saw, for warn_if_image_changed in roller.docker_runtime.
@@ -63,8 +82,41 @@ class FixtureConfig:
 
 
 # CHANGE: one OptionSpec from roller.option_specs per setting, each with a
-# yaml_key, listed in HARNESS_CLI_OPTIONS in src/roller/harnesses/__init__.py.
+# yaml_key; `roller collect` lists them under the Harness's own help group.
 CLI_OPTIONS = ()
+
+
+def configure(args: argparse.Namespace, inputs: HarnessInputs) -> FixtureConfig:
+    """Build the config from the parsed `roller collect` options.
+
+    ``inputs`` carries what Roller resolved for this Harness: the image, the
+    API base and key variable, the container user and the requests.
+    """
+    # CHANGE: pass each setting of your config, and raise ValueError for a
+    # combination your agent cannot run.
+    return FixtureConfig(
+        docker_image=inputs.image,
+        api_base=inputs.api_base or FixtureConfig.api_base,
+        api_key_env=inputs.api_key_env,
+        keep_thinking=args.keep_thinking,
+    )
+
+
+def run_settings(
+    args: argparse.Namespace, config: FixtureConfig, inputs: HarnessInputs
+) -> dict[str, object]:
+    """The settings recorded in info.json and the run lock.
+
+    --resume refuses to mix samples collected with different settings, so list
+    every setting that changes what a sample contains, and never a credential.
+    """
+    # CHANGE: your settings.
+    return {
+        "docker_image": config.docker_image,
+        "api_base": config.api_base,
+        "api_key_env": config.api_key_env,
+        "keep_thinking": config.keep_thinking,
+    }
 
 
 class FixtureHarness(InteractiveHarness):
