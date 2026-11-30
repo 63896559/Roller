@@ -15,8 +15,33 @@ from roller.cli.preflight import repeat_bench_rows
 from roller.tasks import TaskFormatError
 
 
+def _bench_list_json() -> str:
+    """Serialise the registered adapters into a machine-readable array."""
+    adapters = []
+    for adapter in list_benches():
+        adapters.append(
+            {
+                "name": adapter.name,
+                "description": adapter.description,
+                "variants": list(adapter.variants),
+                "cli_options": [
+                    {
+                        "flag": option.flag,
+                        "yaml_key": option.yaml_key,
+                        "help": option.help,
+                    }
+                    for option in adapter.cli_options
+                ],
+            }
+        )
+    return json.dumps(adapters, indent=2, ensure_ascii=False)
+
+
 def _bench(args: argparse.Namespace) -> int:
     if args.bench_command == "list":
+        if args.json:
+            print(_bench_list_json())
+            return 0
         for adapter in list_benches():
             variants = (
                 f" [variants: {', '.join(adapter.variants)}]"

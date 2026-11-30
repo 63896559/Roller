@@ -218,7 +218,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
     bench = subparsers.add_parser("bench", help="work with benchmark adapters")
     bench_sub = bench.add_subparsers(dest="bench_command", required=True)
-    bench_sub.add_parser("list", help="list registered benchmark adapters")
+    bench_list = bench_sub.add_parser("list", help="list registered benchmark adapters")
+    bench_list.add_argument(
+        "--json", action="store_true", help="print the adapters as a JSON array"
+    )
 
     bench_run = bench_sub.add_parser(
         "run", help="run a benchmark from layered YAML/JSON configuration"

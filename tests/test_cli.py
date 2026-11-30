@@ -1129,5 +1129,55 @@ class DoctorTests(unittest.TestCase):
         self.assertNotIn('"python"', out)
 
 
+class BenchListJsonTests(unittest.TestCase):
+    def test_parser_accepts_bench_list_json(self) -> None:
+        args = _build_parser().parse_args(["bench", "list", "--json"])
+        self.assertEqual(args.bench_command, "list")
+        self.assertTrue(args.json)
+
+    def test_bench_list_json_emits_all_adapters(self) -> None:
+        from roller.benches import list_benches
+        from roller.cli.bench import _bench
+
+        adapters = list_benches()
+        args = _build_parser().parse_args(["bench", "list", "--json"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            exit_code = _bench(args)
+
+        self.assertEqual(exit_code, 0)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(len(payload), len(adapters))
+        self.assertEqual(
+            [item["name"] for item in payload],
+            [adapter.name for adapter in adapters],
+        )
+        for item, adapter in zip(payload, adapters):
+            self.assertEqual(item["description"], adapter.description)
+            self.assertEqual(item["variants"], list(adapter.variants))
+            self.assertEqual(
+                item["cli_options"],
+                [
+                    {
+                        "flag": option.flag,
+                        "yaml_key": option.yaml_key,
+                        "help": option.help,
+                    }
+                    for option in adapter.cli_options
+                ],
+            )
+
+    def test_bench_list_text_output_unchanged(self) -> None:
+        from roller.cli.bench import _bench
+
+        args = _build_parser().parse_args(["bench", "list"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            exit_code = _bench(args)
+
+        self.assertEqual(exit_code, 0)
+        self.assertIn("qwenclawbench", buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
