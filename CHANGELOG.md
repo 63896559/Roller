@@ -7,6 +7,7 @@ Notable changes to Roller. Versions follow the tags of this repository and the `
 ### Added
 
 - `roller completion bash|zsh|fish` prints shell completion scripts for subcommands, flags and fixed choices such as `--harness`, `--bench` and `--format`, using the CLI's own argparse tree without extra dependencies.
+- `roller bench list --json` prints the registered benchmark adapters as a JSON array with each adapter's name, description, variants and CLI options, so scripts and docs tooling can read the list.
 
 ### Changed
 
