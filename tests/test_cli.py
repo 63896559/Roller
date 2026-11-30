@@ -14,11 +14,15 @@ from test_gateway_ports import isolate_gateway_ports
 from roller.bundles import TaskBundleStore
 from roller.cli import _build_parser, _collect, _init
 from roller.cli.collect import _jsonl_equivalent
-from roller.cli.preflight import _docker_preflight, _validate_thinking_requests
+from roller.cli.preflight import _docker_preflight
 from roller.harnesses.codex import codex_effort
 from roller.models import RunRequest, Task, UserSimulatorSpec
 from roller.tasks import load_tasks
-from roller.thinking_capabilities import ThinkingCapabilities, ThinkingCapability
+from roller.thinking_capabilities import (
+    ThinkingCapabilities,
+    ThinkingCapability,
+    validate_thinking_requests,
+)
 
 
 class CliTests(unittest.TestCase):
@@ -128,7 +132,7 @@ class CliTests(unittest.TestCase):
                     "model",
                     30,
                 )
-                _validate_thinking_requests(
+                validate_thinking_requests(
                     [request],
                     cli_harness="codex",
                     harness="codex",
@@ -161,7 +165,7 @@ class CliTests(unittest.TestCase):
             ),
         )
         request = RunRequest(0, task, "agent-model", 30)
-        _validate_thinking_requests(
+        validate_thinking_requests(
             [request],
             cli_harness="pi",
             harness="claude-code",
@@ -180,7 +184,7 @@ class CliTests(unittest.TestCase):
             )
         )
         with self.assertRaisesRegex(ValueError, "not declared supported"):
-            _validate_thinking_requests(
+            validate_thinking_requests(
                 [request],
                 cli_harness="pi",
                 harness="claude-code",
@@ -496,7 +500,7 @@ def grade(transcript, workspace_path):
             ):
                 dry_run("proxy/typo")
             # A provider outside the file may be one OpenClaw ships itself.
-            with self.assertLogs("roller.cli", "WARNING") as logs:
+            with self.assertLogs("roller.harnesses.openclaw_config", "WARNING") as logs:
                 self.assertEqual(dry_run("builtin/model"), 0)
             self.assertIn("provider 'builtin' is not in --model-config", logs.output[0])
 

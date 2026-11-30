@@ -114,10 +114,14 @@ class CliConfigSetTests(unittest.TestCase):
         patches.enter_context(
             patch("roller.cli.collect._docker_preflight", return_value="test-image-id")
         )
-        for constructor in ("OpenClawHarness", "CodexHarness", "ClaudeCodeHarness"):
+        for constructor in (
+            "openclaw.OpenClawHarness",
+            "codex.CodexHarness",
+            "claude_code.ClaudeCodeHarness",
+        ):
             patches.enter_context(
                 patch(
-                    f"roller.cli.collect.{constructor}",
+                    f"roller.harnesses.{constructor}",
                     side_effect=lambda config, slot: self._harness(config, slot),
                 )
             )

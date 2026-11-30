@@ -40,16 +40,7 @@ from roller.collector import (
     failure_groups,
 )
 from roller.conversation import ConversationManager
-from roller.harnesses import (
-    ClaudeCodeHarness,
-    CodexHarness,
-    DeepSeekHarness,
-    HermesHarness,
-    OpenClawHarness,
-    OpenCodeHarness,
-    PiHarness,
-    StirrupHarness,
-)
+from roller.harness_registry import HARNESSES, resolve
 from roller.harnesses.gateway_ports import GatewayPortReservation, reserve_gateway_ports
 from roller.image_build import prepare_task_images
 from roller.models import TaskBundle
@@ -292,10 +283,10 @@ def _collect(args: argparse.Namespace) -> int:
             raise ValueError("sandbox provider did not resolve an environment version")
         target = SandboxTarget(args.sandbox_provider, args.sandbox_template, version)
         sandbox_run = SandboxRun(run_dir, target, provider)
-        for name in ("deepseek", "claude-code", "stirrup", "opencode", "codex"):
-            if setup.configs[name] is not None:
+        for name, config in setup.configs.items():
+            if hasattr(config, "sandbox_run"):
                 setup.configs[name] = dataclasses.replace(
-                    setup.configs[name], sandbox_run=sandbox_run
+                    config, sandbox_run=sandbox_run
                 )
         docker_image_digests: dict[str, str] = {}
         task_image_digests: dict[str, str] = {}
@@ -497,7 +488,9 @@ def _collect(args: argparse.Namespace) -> int:
                 },
             }
             lock_model_config = (
-                setup.model_config if "openclaw" in selected_harnesses else None
+                setup.configs["openclaw"].model_config
+                if "openclaw" in selected_harnesses
+                else None
             )
             run_lock = build_run_lock(
                 requests,
@@ -508,11 +501,10 @@ def _collect(args: argparse.Namespace) -> int:
             compatible_run_locks = []
             claude_execution = execution.get("claude-code")
             if args.resume and existing_run and isinstance(claude_execution, dict):
+                settings = setup.configs["claude-code"].settings_content
                 legacy_fingerprint = (
-                    hashlib.blake2b(
-                        setup.claude_settings_content, digest_size=16
-                    ).hexdigest()
-                    if setup.claude_settings_content is not None
+                    hashlib.blake2b(settings, digest_size=16).hexdigest()
+                    if settings is not None
                     else None
                 )
                 legacy_claude_execution = dict(claude_execution)
@@ -562,17 +554,6 @@ def _collect(args: argparse.Namespace) -> int:
                 args.grader_parallel or args.parallel
             )
 
-            harness_types = {
-                "openclaw": OpenClawHarness,
-                "codex": CodexHarness,
-                "claude-code": ClaudeCodeHarness,
-                "hermes": HermesHarness,
-                "opencode": OpenCodeHarness,
-                "deepseek": DeepSeekHarness,
-                "pi": PiHarness,
-                "stirrup": StirrupHarness,
-            }
-
             def make_harness(
                 name: str,
                 slot: int,
@@ -580,7 +561,7 @@ def _collect(args: argparse.Namespace) -> int:
                 task_workspace: str | None = None,
                 task_image_digest: str | None = None,
             ) -> Any:
-                if name not in harness_types:
+                if name not in HARNESSES:
                     raise ValueError(f"unknown Harness: {name}")
                 base_config = setup.configs[name]
                 assert base_config is not None
@@ -595,7 +576,7 @@ def _collect(args: argparse.Namespace) -> int:
                     replacements["docker_image"] = task_image
                 if task_workspace:
                     replacements["workspace_container_path"] = task_workspace
-                return harness_types[name](
+                return resolve(HARNESSES[name].harness)(
                     dataclasses.replace(base_config, **replacements), slot
                 )
 

@@ -2,23 +2,31 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import logging
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from roller.harness_registry import HarnessInputs
 from roller.harnesses.config_overrides import (
     ConfigAssignment,
+    recorded_config_assignments,
     validate_config_assignments,
 )
-from roller.harnesses.container import PROXY_ENV_NAMES
+from roller.harnesses.container import PROXY_ENV_NAMES, deduplicate
+from roller.harnesses.gateway_ports import DEFAULT_GATEWAY_PORT
 from roller.thinking import normalize_thinking
+from roller.thinking_capabilities import validate_thinking_requests
 from roller.wire_trace import WireTraceProxy, rewrite_model_config
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_OPENCLAW_IMAGE = "ghcr.io/openclaw/openclaw:2026.11.10"
 OPENCLAW_STATE_CONTAINER_PATH = "/tmp/roller-openclaw-state"
@@ -287,6 +295,146 @@ class OpenClawConfig:
             raise ValueError(
                 f"wire_trace_mode must be off|actf|full: {self.wire_trace_mode}"
             )
+
+
+def validate_openclaw_models(
+    requests: Sequence[Any], *, cli_harness: str | None, model_config: Mapping[str, Any]
+) -> None:
+    providers = model_config.get("providers")
+    if not isinstance(providers, dict):
+        return
+    models: set[str] = set()
+    for request in requests:
+        if (cli_harness or request.task.harness) == "openclaw":
+            models.add(request.model)
+        spec = request.task.user_simulator
+        if spec is not None and spec.harness == "openclaw":
+            models.add(spec.model or request.model)
+    for model in sorted(models):
+        provider_name, _, model_id = model.partition("/")
+        provider = providers.get(provider_name)
+        if not isinstance(provider, dict):
+            logger.warning(
+                "model %s: provider %r is not in --model-config, so OpenClaw has to "
+                "know it already and its requests are not traced",
+                model,
+                provider_name,
+            )
+            continue
+        listed = provider.get("models")
+        declared = (
+            [
+                item["id"]
+                for item in listed
+                if isinstance(item, dict) and isinstance(item.get("id"), str)
+            ]
+            if isinstance(listed, list)
+            else []
+        )
+        if model_id not in declared:
+            raise ValueError(
+                f"model {model!r} is not declared for provider {provider_name!r} in "
+                f"--model-config; declared models: {', '.join(declared) or 'none'}"
+            )
+
+
+def configure(args: argparse.Namespace, inputs: HarnessInputs) -> OpenClawConfig:
+    model_config = None
+    if args.model_config:
+        model_config_path = Path(args.model_config).expanduser().resolve()
+        if not model_config_path.is_file():
+            raise FileNotFoundError(f"model config not found: {model_config_path}")
+        model_config = load_model_config(model_config_path)
+    config = OpenClawConfig(
+        docker_image=inputs.image,
+        container_user=inputs.container_user,
+        gateway_port_start=(
+            DEFAULT_GATEWAY_PORT if args.gateway_port is None else args.gateway_port
+        ),
+        gateway_port_step=args.gateway_port_step,
+        gateway_startup_timeout=args.gateway_startup_timeout,
+        network=args.network,
+        session_id=args.session_id,
+        model_config=model_config,
+        model_request_timeout_seconds=args.openclaw_model_request_timeout,
+        model_max_tokens=args.openclaw_max_tokens,
+        pass_env=deduplicate((*COMMON_ENV_NAMES, *args.pass_env)),
+        search_provider=args.search_provider,
+        thinking=args.thinking,
+        capture_cache_trace=args.cache_trace,
+        wire_trace_mode=args.wire_trace,
+        capture_calls=args.capture_calls,
+        token_ids=args.token_ids,
+        capture_debug=args.capture_debug,
+        keep_thinking=args.keep_thinking,
+        collect_paths=tuple(args.collect_path),
+        keep_container_on_error=args.keep_container_on_error,
+        set_image_model=args.set_image_model,
+        docker_binary=args.docker_binary,
+        config_set=tuple(args.openclaw_config_set),
+    )
+
+    def openclaw_endpoint(model: str) -> str | None:
+        providers = (model_config or {}).get("providers", {})
+        provider = (
+            providers.get(model.split("/", 1)[0], {})
+            if isinstance(providers, dict)
+            else {}
+        )
+        endpoint = provider.get("baseUrl") if isinstance(provider, dict) else None
+        return endpoint if isinstance(endpoint, str) else None
+
+    validate_thinking_requests(
+        inputs.requests,
+        cli_harness=inputs.cli_harness,
+        harness="openclaw",
+        api_base=openclaw_endpoint,
+        default_effort=args.thinking,
+        effort_validator=normalize_thinking,
+        capabilities=inputs.thinking_capabilities,
+    )
+    if model_config is not None:
+        validate_openclaw_models(
+            inputs.requests, cli_harness=inputs.cli_harness, model_config=model_config
+        )
+    return config
+
+
+def run_settings(
+    args: argparse.Namespace, config: OpenClawConfig, inputs: HarnessInputs
+) -> dict[str, object]:
+    return {
+        "docker_image": inputs.image,
+        "container_user": args.container_user,
+        "model_config_path": (
+            str(Path(args.model_config).expanduser().resolve())
+            if args.model_config
+            else None
+        ),
+        "model_request_timeout_seconds": args.openclaw_model_request_timeout,
+        "model_max_tokens": args.openclaw_max_tokens,
+        "gateway_port_start": config.gateway_port_start,
+        "gateway_port_step": args.gateway_port_step,
+        "network": args.network,
+        "session_id": args.session_id,
+        "search_provider": args.search_provider,
+        "thinking": args.thinking,
+        "keep_thinking": args.keep_thinking,
+        "cache_trace": args.cache_trace,
+        "wire_trace": args.wire_trace,
+        "pass_env_names": list(config.pass_env),
+        "collect_paths": args.collect_path,
+        **(
+            {"capture_calls": True, "capture_debug": args.capture_debug}
+            if config.capture_calls
+            else {}
+        ),
+        **(
+            {"config_set": recorded_config_assignments(config.config_set)}
+            if config.config_set
+            else {}
+        ),
+    }
 
 
 def _openclaw_cli_options():

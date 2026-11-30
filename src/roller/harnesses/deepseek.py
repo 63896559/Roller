@@ -1,20 +1,27 @@
 from __future__ import annotations
 
+import argparse
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from roller.harness_registry import convert_native_trace, extract_native_usage
+from roller.harness_registry import (
+    HarnessInputs,
+    convert_native_trace,
+    extract_native_usage,
+)
 from roller.harnesses.bridge import (
     BridgeHarness,
     BridgeSession,
+    bridge_options,
     validate_bridge_config,
     validate_step_limits,
 )
 from roller.harnesses.container import PROXY_ENV_NAMES as COMMON_ENV_NAMES
 from roller.sandbox import SandboxRun
 from roller.thinking import normalize_thinking, resolve_thinking
+from roller.thinking_capabilities import validate_thinking_requests
 
 DEEPSEEK_VERSION = "0.2.2rc2"
 DEFAULT_DEEPSEEK_IMAGE = "roller-deepseek:0.2.2rc2"
@@ -249,3 +256,71 @@ def _deepseek_cli_options():
 
 
 CLI_OPTIONS = _deepseek_cli_options()
+
+
+def configure(args: argparse.Namespace, inputs: HarnessInputs) -> DeepSeekConfig:
+    config = DeepSeekConfig(
+        **bridge_options(args, inputs),
+        remote_sandbox=inputs.remote,
+        max_steps=args.deepseek_max_steps,
+        context_length=args.deepseek_context_length,
+        output_tokens=args.deepseek_output_tokens,
+        profile=args.deepseek_profile,
+        permission_mode=args.deepseek_permission_mode,
+        input_modalities=tuple(args.deepseek_input_modalities.split(",")),
+    )
+    validate_thinking_requests(
+        inputs.requests,
+        cli_harness=inputs.cli_harness,
+        harness="deepseek",
+        api_base=config.api_base or "https://api.deepseek.com",
+        default_effort=config.reasoning_effort,
+        effort_validator=deepseek_effort,
+        capabilities=inputs.thinking_capabilities,
+    )
+    return config
+
+
+def run_settings(
+    args: argparse.Namespace, config: DeepSeekConfig, inputs: HarnessInputs
+) -> dict[str, object]:
+    return {
+        **(
+            inputs.sandbox_run.target.provenance()
+            if inputs.sandbox_run is not None
+            else {
+                "docker_image": inputs.image,
+                "container_user": args.container_user,
+                "network": args.network,
+            }
+        ),
+        "api_base": inputs.api_base or "https://api.deepseek.com",
+        "api_key_env": inputs.api_key_env,
+        "reasoning_effort": args.thinking,
+        "max_steps": args.deepseek_max_steps,
+        "deepseek_version": DEEPSEEK_VERSION,
+        "context_length": args.deepseek_context_length,
+        "output_tokens": args.deepseek_output_tokens,
+        "tools": config.tools,
+        "api_mode": "chat_completions",
+        "wire_trace": args.wire_trace,
+        "keep_thinking": args.keep_thinking,
+        "pass_env_names": list(config.pass_env),
+        "profile": config.profile,
+        "retry_count": 0,
+        **(
+            {"permission_mode": config.native_permission_mode}
+            if config.native_permission_mode
+            else {}
+        ),
+        **(
+            {"input_modalities": list(config.input_modalities)}
+            if config.input_modalities != ("text",)
+            else {}
+        ),
+        **(
+            {"capture_calls": True, "capture_debug": args.capture_debug}
+            if config.capture_calls
+            else {}
+        ),
+    }

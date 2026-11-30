@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -9,10 +11,12 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
-from roller.harnesses.container import PROXY_ENV_NAMES
-from roller.redaction import normalize_anthropic_base_url
+from roller.harness_registry import HarnessInputs
+from roller.harnesses.container import PROXY_ENV_NAMES, deduplicate
+from roller.redaction import normalize_anthropic_base_url, redact_anthropic_base_url
 from roller.sandbox import SandboxRun
 from roller.thinking import normalize_thinking
+from roller.thinking_capabilities import validate_thinking_requests
 
 COMMON_ENV_NAMES = PROXY_ENV_NAMES
 ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -101,6 +105,9 @@ class ClaudeCodeConfig:
     workspace_container_path: str = "/roller/workspace"
     settings_path: Path | None = None
     config_sha256: str | None = None
+    # The settings file as read when the run started; ``config_sha256`` is
+    # its digest, and a resumed run fingerprints it to match an older lock.
+    settings_content: bytes | None = None
     api_base: str | None = None
     api_key_env: str = "ANTHROPIC_API_KEY"
     pass_env: tuple[str, ...] = COMMON_ENV_NAMES
@@ -236,6 +243,89 @@ class ClaudeCodeConfig:
             raise FileNotFoundError(
                 f"Claude Code settings file not found: {self.settings_path}"
             )
+
+
+def configure(args: argparse.Namespace, inputs: HarnessInputs) -> ClaudeCodeConfig:
+    settings_path: Path | None = None
+    settings: bytes | None = None
+    if args.claude_settings:
+        settings_path = Path(args.claude_settings).expanduser().resolve()
+        if not settings_path.is_file():
+            raise FileNotFoundError(
+                f"Claude Code settings file not found: {settings_path}"
+            )
+        settings = settings_path.read_bytes()
+    config = ClaudeCodeConfig(
+        docker_image=inputs.image,
+        container_user=inputs.container_user,
+        network=args.network,
+        settings_path=settings_path,
+        config_sha256=(
+            hashlib.sha256(settings).hexdigest() if settings is not None else None
+        ),
+        settings_content=settings,
+        api_base=inputs.api_base,
+        api_key_env=inputs.api_key_env,
+        pass_env=deduplicate((*PROXY_ENV_NAMES, *args.pass_env)),
+        reasoning_effort=args.thinking,
+        max_thinking_tokens=args.claude_max_thinking_tokens,
+        max_turns=args.claude_max_turns,
+        capture_calls=args.claude_capture_calls or args.capture_calls,
+        capture_debug=args.capture_debug,
+        permission_mode=args.claude_permission_mode,
+        unique_tool_ids=args.claude_unique_tool_ids,
+        pdf_as_images=args.claude_pdf_as_images,
+        chat_completions=args.claude_chat_completions,
+        tool_images_inline=args.claude_tool_images_inline,
+        token_ids=args.token_ids,
+        sandbox_binary=args.claude_sandbox_binary,
+        context_window=args.claude_context_window,
+        wire_trace_mode=args.wire_trace,
+        keep_thinking=args.keep_thinking,
+        keep_container_on_error=args.keep_container_on_error,
+        docker_binary=args.docker_binary,
+    )
+    validate_thinking_requests(
+        inputs.requests,
+        cli_harness=inputs.cli_harness,
+        harness="claude-code",
+        api_base=config.api_base,
+        default_effort=args.thinking,
+        effort_validator=claude_effort,
+        capabilities=inputs.thinking_capabilities,
+    )
+    return config
+
+
+def run_settings(
+    args: argparse.Namespace, config: ClaudeCodeConfig, inputs: HarnessInputs
+) -> dict[str, object]:
+    return {
+        "docker_image": inputs.image,
+        "container_user": args.container_user,
+        "settings_path": str(config.settings_path) if config.settings_path else None,
+        "config_sha256": config.config_sha256,
+        "network": args.network,
+        "api_base": (
+            redact_anthropic_base_url(inputs.api_base) if inputs.api_base else None
+        ),
+        "api_key_env": inputs.api_key_env,
+        "reasoning_effort": args.thinking,
+        "max_thinking_tokens": args.claude_max_thinking_tokens,
+        "max_turns": args.claude_max_turns,
+        "permission_mode": args.claude_permission_mode,
+        "wire_trace": args.wire_trace,
+        "keep_thinking": args.keep_thinking,
+        "pass_env_names": list(config.pass_env),
+        **(
+            {"capture_calls": True, "capture_debug": args.capture_debug}
+            if config.capture_calls
+            else {}
+        ),
+        **({"unique_tool_ids": True} if config.unique_tool_ids else {}),
+        **({"pdf_as_images": True} if config.pdf_as_images else {}),
+        **({"chat_completions": True} if config.chat_completions else {}),
+    }
 
 
 def _claude_code_cli_options():

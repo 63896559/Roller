@@ -1,18 +1,25 @@
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from roller.harness_registry import convert_native_trace, extract_native_usage
+from roller.harness_registry import (
+    HarnessInputs,
+    convert_native_trace,
+    extract_native_usage,
+)
 from roller.harnesses.bridge import (
     BridgeHarness,
     BridgeSession,
+    bridge_options,
     positive_int,
     validate_bridge_config,
 )
 from roller.harnesses.container import PROXY_ENV_NAMES as COMMON_ENV_NAMES
 from roller.thinking import normalize_thinking, resolve_thinking
+from roller.thinking_capabilities import validate_thinking_requests
 from roller.usage import ZERO_USAGE
 
 HERMES_REVISION = "8fc0374447313e276f6b9a2764bfc750190c966a"
@@ -248,3 +255,55 @@ def _hermes_cli_options():
 
 
 CLI_OPTIONS = _hermes_cli_options()
+
+
+def configure(args: argparse.Namespace, inputs: HarnessInputs) -> HermesConfig:
+    config = HermesConfig(
+        **bridge_options(args, inputs),
+        max_iterations=args.hermes_max_iterations,
+        context_length=args.hermes_context_length,
+        vision=args.hermes_vision,
+        toolsets=tuple(args.hermes_toolset) if args.hermes_toolset else None,
+    )
+    validate_thinking_requests(
+        inputs.requests,
+        cli_harness=inputs.cli_harness,
+        harness="hermes",
+        api_base=config.api_base or "https://api.openai.com/v1",
+        default_effort=config.reasoning_effort,
+        effort_validator=hermes_effort,
+        capabilities=inputs.thinking_capabilities,
+    )
+    return config
+
+
+def run_settings(
+    args: argparse.Namespace, config: HermesConfig, inputs: HarnessInputs
+) -> dict[str, object]:
+    return {
+        "docker_image": inputs.image,
+        "container_user": args.container_user,
+        "network": args.network,
+        "api_base": inputs.api_base or "https://api.openai.com/v1",
+        "api_key_env": inputs.api_key_env,
+        "reasoning_effort": args.thinking,
+        "max_iterations": args.hermes_max_iterations,
+        "hermes_revision": HERMES_REVISION,
+        "context_length": args.hermes_context_length,
+        "vision": args.hermes_vision,
+        "toolsets": config.enabled_toolsets,
+        "api_mode": "chat_completions",
+        **(
+            {"disabled_toolsets": config.disabled_toolsets}
+            if config.toolsets is not None
+            else {}
+        ),
+        "wire_trace": args.wire_trace,
+        "keep_thinking": args.keep_thinking,
+        "pass_env_names": list(config.pass_env),
+        **(
+            {"capture_calls": True, "capture_debug": args.capture_debug}
+            if config.capture_calls
+            else {}
+        ),
+    }

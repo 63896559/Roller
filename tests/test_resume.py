@@ -113,22 +113,22 @@ class CliResumeCompatibilityTests(unittest.TestCase):
             patch("roller.cli.collect._docker_preflight", return_value="test-image-id")
         )
         constructors = {
-            "openclaw": "OpenClawHarness",
-            "codex": "CodexHarness",
-            "claude-code": "ClaudeCodeHarness",
-            "hermes": "HermesHarness",
-            "opencode": "OpenCodeHarness",
-            "deepseek": "DeepSeekHarness",
-            "pi": "PiHarness",
-            "stirrup": "StirrupHarness",
+            "openclaw": "openclaw.OpenClawHarness",
+            "codex": "codex.CodexHarness",
+            "claude-code": "claude_code.ClaudeCodeHarness",
+            "hermes": "hermes.HermesHarness",
+            "opencode": "opencode.OpenCodeHarness",
+            "deepseek": "deepseek.DeepSeekHarness",
+            "pi": "pi.PiHarness",
+            "stirrup": "stirrup.StirrupHarness",
         }
         patches.enter_context(
-            patch("roller.cli.preflight._stirrup_installed", return_value=True)
+            patch("roller.harnesses.stirrup._stirrup_installed", return_value=True)
         )
         for name, constructor in constructors.items():
             patches.enter_context(
                 patch(
-                    f"roller.cli.collect.{constructor}",
+                    f"roller.harnesses.{constructor}",
                     side_effect=lambda config, slot, name=name: RecordingHarness(
                         name, self.calls
                     ),

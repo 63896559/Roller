@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
@@ -26,7 +27,13 @@ class HarnessCapabilities:
     # ``--token-ids`` records.
     chat_completions: str = "/chat/completions"
     # ``module:attribute`` references, imported when first used so that this
-    # module never imports a Harness adapter.
+    # module never imports a Harness adapter. ``harness`` is the class, built
+    # as ``harness(config, worker_slot)``; ``configure(args, inputs)`` returns
+    # its config and ``run_settings(args, config, inputs)`` the settings
+    # recorded in info.json and the run lock.
+    harness: str = ""
+    configure: str = ""
+    run_settings: str = ""
     default_image: str = ""
     cli_options: str = ""
     # The help group of ``cli_options`` and the override flags; ``label`` when empty.
@@ -40,6 +47,22 @@ class HarnessCapabilities:
     api_protocol: str = ""
 
 
+@dataclass(frozen=True)
+class HarnessInputs:
+    """What ``configure`` and ``run_settings`` receive besides the parsed arguments."""
+
+    image: str
+    api_base: str | None
+    api_key_env: str | None
+    container_user: str | None
+    remote: bool
+    requests: Sequence[Any]
+    cli_harness: str | None
+    thinking_capabilities: Any
+    # The remote sandbox run, for ``run_settings`` only.
+    sandbox_run: Any = None
+
+
 HARNESSES = {
     "openclaw": HarnessCapabilities(
         "OpenClaw",
@@ -50,6 +73,9 @@ HARNESSES = {
         compaction_mode="openclaw",
         allows_raw_only_actf=True,
         attach_images=True,
+        harness="roller.harnesses.openclaw:OpenClawHarness",
+        configure="roller.harnesses.openclaw_config:configure",
+        run_settings="roller.harnesses.openclaw_config:run_settings",
         default_image="roller.harnesses.openclaw_config:DEFAULT_OPENCLAW_IMAGE",
         cli_options="roller.harnesses.openclaw_config:CLI_OPTIONS",
         api_key_env="",
@@ -61,6 +87,9 @@ HARNESSES = {
         usage_extractor="roller.usage:extract_codex_usage",
         compaction_mode="codex",
         attach_images=True,
+        harness="roller.harnesses.codex:CodexHarness",
+        configure="roller.harnesses.codex_config:configure",
+        run_settings="roller.harnesses.codex_config:run_settings",
         default_image="roller.harnesses.codex_config:DEFAULT_CODEX_IMAGE",
         cli_options="roller.harnesses.codex_config:CLI_OPTIONS",
         api_protocol="openai-responses",
@@ -74,6 +103,9 @@ HARNESSES = {
         attach_images=True,
         # Its API base has no version segment.
         chat_completions="/v1/chat/completions",
+        harness="roller.harnesses.claude_code:ClaudeCodeHarness",
+        configure="roller.harnesses.claude_code_config:configure",
+        run_settings="roller.harnesses.claude_code_config:run_settings",
         default_image="roller.harnesses.claude_code_config:DEFAULT_CLAUDE_CODE_IMAGE",
         cli_options="roller.harnesses.claude_code_config:CLI_OPTIONS",
         api_flag="claude",
@@ -87,6 +119,9 @@ HARNESSES = {
         capture_reader_kwargs=(("harness", "hermes"),),
         trace_converter="roller.actf.hermes:convert_hermes_trace",
         usage_extractor="roller.actf.hermes:extract_hermes_usage",
+        harness="roller.harnesses.hermes:HermesHarness",
+        configure="roller.harnesses.hermes:configure",
+        run_settings="roller.harnesses.hermes:run_settings",
         default_image="roller.harnesses.hermes:DEFAULT_HERMES_IMAGE",
         cli_options="roller.harnesses.hermes:CLI_OPTIONS",
         api_protocol="openai-completions",
@@ -99,6 +134,9 @@ HARNESSES = {
         compaction_mode="opencode",
         allows_raw_only_actf=True,
         attach_images=True,
+        harness="roller.harnesses.opencode:OpenCodeHarness",
+        configure="roller.harnesses.opencode:configure",
+        run_settings="roller.harnesses.opencode:run_settings",
         default_image="roller.harnesses.opencode:DEFAULT_OPENCODE_IMAGE",
         cli_options="roller.harnesses.opencode:CLI_OPTIONS",
         api_protocol="openai-completions",
@@ -109,6 +147,9 @@ HARNESSES = {
         capture_reader_kwargs=(("harness", "deepseek"),),
         trace_converter="roller.actf.deepseek:convert_deepseek_trace",
         usage_extractor="roller.actf.deepseek:extract_deepseek_usage",
+        harness="roller.harnesses.deepseek:DeepSeekHarness",
+        configure="roller.harnesses.deepseek:configure",
+        run_settings="roller.harnesses.deepseek:run_settings",
         default_image="roller.harnesses.deepseek:DEFAULT_DEEPSEEK_IMAGE",
         cli_options="roller.harnesses.deepseek:CLI_OPTIONS",
         title="DeepSeek",
@@ -124,6 +165,9 @@ HARNESSES = {
         usage_extractor="roller.actf.pi:extract_pi_usage",
         compaction_mode="pi",
         attach_images=True,
+        harness="roller.harnesses.pi:PiHarness",
+        configure="roller.harnesses.pi:configure",
+        run_settings="roller.harnesses.pi:run_settings",
         default_image="roller.harnesses.pi:DEFAULT_PI_IMAGE",
         cli_options="roller.harnesses.pi:CLI_OPTIONS",
         title="Pi",
@@ -135,6 +179,9 @@ HARNESSES = {
         trace_converter="roller.actf.stirrup:convert_stirrup_trace",
         usage_extractor="roller.actf.stirrup:extract_stirrup_usage",
         compaction_mode="stirrup",
+        harness="roller.harnesses.stirrup:StirrupHarness",
+        configure="roller.harnesses.stirrup:configure",
+        run_settings="roller.harnesses.stirrup:run_settings",
         default_image="roller.harnesses.stirrup:DEFAULT_STIRRUP_IMAGE",
         cli_options="roller.harnesses.stirrup:CLI_OPTIONS",
         api_protocol="openai-completions",

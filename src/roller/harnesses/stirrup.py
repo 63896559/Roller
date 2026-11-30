@@ -8,7 +8,9 @@ recording proxy sees them for Docker and remote sandboxes alike.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -18,17 +20,24 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any, ClassVar
 
-from roller.harness_registry import convert_native_trace, extract_native_usage
+from roller.harness_registry import (
+    HarnessInputs,
+    convert_native_trace,
+    extract_native_usage,
+)
 from roller.harnesses.base import TurnResult
 from roller.harnesses.bridge import (
     BridgeHarness,
     BridgeSession,
+    bridge_options,
     positive_int,
     validate_bridge_config,
 )
 from roller.harnesses.container import PROXY_ENV_NAMES as COMMON_ENV_NAMES
+from roller.harnesses.container import deduplicate
 from roller.sandbox import SandboxRun
 from roller.thinking import normalize_thinking, resolve_thinking
+from roller.thinking_capabilities import validate_thinking_requests
 
 STIRRUP_VERSION = "0.2.1"
 DEFAULT_STIRRUP_IMAGE = "python:3.13-slim"
@@ -302,3 +311,77 @@ def _stirrup_cli_options():
 
 
 CLI_OPTIONS = _stirrup_cli_options()
+
+
+def _stirrup_installed() -> bool:
+    return importlib.util.find_spec("stirrup") is not None
+
+
+def configure(args: argparse.Namespace, inputs: HarnessInputs) -> StirrupConfig:
+    if not _stirrup_installed():
+        raise ValueError(
+            "the Stirrup Harness needs Python 3.12 or later with the stirrup "
+            "extra: pip install 'roller-agent[stirrup]'"
+        )
+    config = StirrupConfig(
+        **{
+            **bridge_options(args, inputs),
+            "pass_env": deduplicate(args.pass_env),
+        },
+        remote_sandbox=inputs.remote,
+        max_steps=args.stirrup_max_steps,
+        context_length=args.stirrup_context_length,
+        output_tokens=args.stirrup_output_tokens,
+        command_timeout=args.stirrup_command_timeout,
+        temperature=args.stirrup_temperature,
+        top_p=args.stirrup_top_p,
+        seed=args.stirrup_seed,
+        request_fields=tuple(args.stirrup_request_set),
+    )
+    validate_thinking_requests(
+        inputs.requests,
+        cli_harness=inputs.cli_harness,
+        harness="stirrup",
+        api_base=config.api_base or "https://api.openai.com/v1",
+        default_effort=config.reasoning_effort,
+        effort_validator=normalize_thinking,
+        capabilities=inputs.thinking_capabilities,
+    )
+    return config
+
+
+def run_settings(
+    args: argparse.Namespace, config: StirrupConfig, inputs: HarnessInputs
+) -> dict[str, object]:
+    return {
+        **(
+            inputs.sandbox_run.target.provenance()
+            if inputs.sandbox_run is not None
+            else {
+                "docker_image": inputs.image,
+                "container_user": args.container_user,
+                "network": args.network,
+            }
+        ),
+        "api_base": inputs.api_base or "https://api.openai.com/v1",
+        "api_key_env": inputs.api_key_env,
+        "reasoning_effort": args.thinking,
+        "max_steps": args.stirrup_max_steps,
+        "context_length": args.stirrup_context_length,
+        "output_tokens": args.stirrup_output_tokens,
+        "command_timeout": args.stirrup_command_timeout,
+        "temperature": args.stirrup_temperature,
+        "top_p": args.stirrup_top_p,
+        "seed": args.stirrup_seed,
+        "request_fields": [list(item) for item in args.stirrup_request_set],
+        "tools": list(STIRRUP_TOOLS),
+        "api_mode": "chat_completions",
+        "wire_trace": args.wire_trace,
+        "keep_thinking": args.keep_thinking,
+        "pass_env_names": list(config.pass_env),
+        **(
+            {"capture_calls": True, "capture_debug": args.capture_debug}
+            if config.capture_calls
+            else {}
+        ),
+    }

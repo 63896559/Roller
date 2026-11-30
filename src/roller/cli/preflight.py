@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
-import importlib.util
 import json
 import logging
 import math
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,21 +22,9 @@ from roller.docker_runtime import DockerRuntime
 from roller.harness_registry import HARNESSES
 from roller.harnesses.container import host_api_key, host_environment
 from roller.tasks import TaskFormatError, build_requests, load_tasks
-from roller.thinking import resolve_thinking
-from roller.thinking_capabilities import (
-    ThinkingCapabilities,
-)
 from roller.token_ids import logprobs_mode
 
 logger = logging.getLogger(__name__)
-
-
-def _deduplicate(values: Sequence[str]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(value for value in values if value))
-
-
-def _stirrup_installed() -> bool:
-    return importlib.util.find_spec("stirrup") is not None
 
 
 def _remove_leftover_containers(binary: str, run_dir: Path) -> None:
@@ -131,76 +118,6 @@ def repeat_bench_rows(
             )
             repeated.append(clone)
     return repeated
-
-
-def _validate_openclaw_models(
-    requests: Sequence[Any], *, cli_harness: str | None, model_config: Mapping[str, Any]
-) -> None:
-    providers = model_config.get("providers")
-    if not isinstance(providers, dict):
-        return
-    models: set[str] = set()
-    for request in requests:
-        if (cli_harness or request.task.harness) == "openclaw":
-            models.add(request.model)
-        spec = request.task.user_simulator
-        if spec is not None and spec.harness == "openclaw":
-            models.add(spec.model or request.model)
-    for model in sorted(models):
-        provider_name, _, model_id = model.partition("/")
-        provider = providers.get(provider_name)
-        if not isinstance(provider, dict):
-            logger.warning(
-                "model %s: provider %r is not in --model-config, so OpenClaw has to "
-                "know it already and its requests are not traced",
-                model,
-                provider_name,
-            )
-            continue
-        listed = provider.get("models")
-        declared = (
-            [
-                item["id"]
-                for item in listed
-                if isinstance(item, dict) and isinstance(item.get("id"), str)
-            ]
-            if isinstance(listed, list)
-            else []
-        )
-        if model_id not in declared:
-            raise ValueError(
-                f"model {model!r} is not declared for provider {provider_name!r} in "
-                f"--model-config; declared models: {', '.join(declared) or 'none'}"
-            )
-
-
-def _validate_thinking_requests(
-    requests: Sequence[Any],
-    *,
-    cli_harness: str | None,
-    harness: str,
-    api_base: str | None | Callable[[str], str | None],
-    default_effort: str | None,
-    effort_validator: Callable[[str | None], str | None],
-    capabilities: ThinkingCapabilities | None,
-) -> None:
-    def validate(model: str, selected: str | None) -> None:
-        effort = resolve_thinking(selected, default_effort)
-        effort_validator(effort)
-        if capabilities is not None:
-            capabilities.validate(
-                harness=harness,
-                model=model,
-                api_base=api_base(model) if callable(api_base) else api_base,
-                effort=effort,
-            )
-
-    for request in requests:
-        if (cli_harness or request.task.harness) == harness:
-            validate(request.model, request.task.thinking)
-        spec = request.task.user_simulator
-        if spec is not None and spec.harness == harness:
-            validate(spec.model or request.model, spec.thinking)
 
 
 def _preflight_environment(

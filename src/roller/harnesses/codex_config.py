@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+import argparse
+import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
+from roller.harness_registry import HarnessInputs
 from roller.harnesses.config_overrides import (
     ConfigAssignment,
     config_path,
+    recorded_config_assignments,
     validate_config_assignments,
 )
-from roller.harnesses.container import PROXY_ENV_NAMES
+from roller.harnesses.container import PROXY_ENV_NAMES, deduplicate
 from roller.sandbox import SandboxRun
 from roller.thinking import normalize_thinking
+from roller.thinking_capabilities import validate_thinking_requests
 from roller.wire_trace import RESPONSES_IMAGE_DETAILS
 
 COMMON_ENV_NAMES = PROXY_ENV_NAMES
@@ -87,6 +92,8 @@ class CodexConfig:
     network: str | None = "host"
     workspace_container_path: str = "/roller/workspace"
     config_path: Path | None = None
+    # Digest of the config file as read when the run started.
+    config_sha256: str | None = None
     api_base: str | None = None
     api_key_env: str = "OPENAI_API_KEY"
     pass_env: tuple[str, ...] = COMMON_ENV_NAMES
@@ -222,6 +229,100 @@ class CodexConfig:
             )
         if self.config_path is not None and not self.config_path.is_file():
             raise FileNotFoundError(f"Codex config not found: {self.config_path}")
+
+
+def configure(args: argparse.Namespace, inputs: HarnessInputs) -> CodexConfig:
+    config_path: Path | None = None
+    config_sha256: str | None = None
+    if args.codex_config:
+        config_path = Path(args.codex_config).expanduser().resolve()
+        if not config_path.is_file():
+            raise FileNotFoundError(f"Codex config not found: {config_path}")
+        config_sha256 = hashlib.sha256(config_path.read_bytes()).hexdigest()
+    config = CodexConfig(
+        docker_image=inputs.image,
+        container_user=inputs.container_user,
+        network=args.network,
+        config_path=config_path,
+        config_sha256=config_sha256,
+        api_base=inputs.api_base,
+        api_key_env=inputs.api_key_env,
+        pass_env=deduplicate((*PROXY_ENV_NAMES, *args.pass_env)),
+        reasoning_effort=args.thinking,
+        reasoning_summary=args.reasoning_summary,
+        web_search=args.codex_web_search,
+        supports_websockets=args.codex_websockets,
+        responses_image_detail=args.codex_image_detail,
+        responses_tool_images_as_user=args.codex_tool_images_as_user,
+        chat_completions=args.codex_chat_completions,
+        token_ids=args.token_ids,
+        wire_trace_mode=args.wire_trace,
+        capture_calls=args.capture_calls,
+        capture_debug=args.capture_debug,
+        keep_thinking=args.keep_thinking,
+        keep_container_on_error=args.keep_container_on_error,
+        docker_binary=args.docker_binary,
+        config_set=tuple(args.codex_config_set),
+        remote_sandbox=inputs.remote,
+    )
+    validate_thinking_requests(
+        inputs.requests,
+        cli_harness=inputs.cli_harness,
+        harness="codex",
+        api_base=inputs.api_base,
+        default_effort=args.thinking,
+        effort_validator=codex_effort,
+        capabilities=inputs.thinking_capabilities,
+    )
+    return config
+
+
+def run_settings(
+    args: argparse.Namespace, config: CodexConfig, inputs: HarnessInputs
+) -> dict[str, object]:
+    return {
+        **(
+            inputs.sandbox_run.target.provenance()
+            if inputs.sandbox_run is not None
+            else {
+                "docker_image": inputs.image,
+                "container_user": args.container_user,
+                "network": args.network,
+            }
+        ),
+        "config_path": str(config.config_path) if config.config_path else None,
+        "config_sha256": config.config_sha256,
+        "api_base": redact_api_base(inputs.api_base) if inputs.api_base else None,
+        "api_key_env": inputs.api_key_env,
+        "reasoning_effort": args.thinking,
+        "reasoning_summary": args.reasoning_summary,
+        "wire_trace": args.wire_trace,
+        "keep_thinking": args.keep_thinking,
+        "web_search": args.codex_web_search,
+        "supports_websockets": args.codex_websockets,
+        **(
+            {"responses_tool_images_as_user": True}
+            if config.responses_tool_images_as_user
+            else {}
+        ),
+        **({"chat_completions": True} if config.chat_completions else {}),
+        "pass_env_names": list(config.pass_env),
+        **(
+            {"capture_calls": True, "capture_debug": args.capture_debug}
+            if config.capture_calls
+            else {}
+        ),
+        **(
+            {"config_set": recorded_config_assignments(config.config_set)}
+            if config.config_set
+            else {}
+        ),
+        **(
+            {"responses_image_detail": config.responses_image_detail}
+            if config.responses_image_detail
+            else {}
+        ),
+    }
 
 
 def _codex_cli_options():
