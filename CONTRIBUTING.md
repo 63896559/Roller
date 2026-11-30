@@ -82,7 +82,7 @@ To check a change against a real Harness, build its image as described in the Ha
 
 Modules under `src/roller/` follow a strict seven-layer dependency order (each layer may import only from itself and earlier layers):
 
-1. **Data, lock, storage & registries**: `models`, `tasks`, `bundles`, `storage`, `artifacts`, `run_lock`, `redaction`, `option_specs`, `sample_metadata`, `thinking`, `harness_registry`, `usage`, `version`
+1. **Data, lock, storage & registries**: `models`, `tasks`, `bundles`, `storage`, `artifacts`, `run_lock`, `redaction`, `option_specs`, `sample_metadata`, `thinking`, `thinking_capabilities`, `harness_registry`, `usage`, `version`
 2. **Execution backends**: `docker_runtime`, `execution`, `cleanup`, `image_build`, `sandbox`, `sandbox_e2b`, `sandbox_files`
 3. **Wire proxy & protocol capture**: `wire_trace`, `wire_transforms`, `sandbox_wire`, `capture*`, `*_capture`, `messages_bridge`, `responses_bridge`, `token_ids`, `blobs`, `model_protocols`
 4. **Harnesses**: `harnesses/*`, `stirrup_agent` (declaring their own `CLI_OPTIONS`, `configure` and `run_settings`, which `harness_registry` names, and invoking ACTF/usage converters through it)

@@ -226,6 +226,8 @@ class OpenClawConfig:
     workspace_container_path: str = "/tmp_workspace"
     session_id: str = "roller"
     model_config: Mapping[str, Any] | None = None
+    # The file ``model_config`` was read from.
+    model_config_path: Path | None = None
     model_request_timeout_seconds: int | None = None
     model_max_tokens: int | None = None
     pass_env: tuple[str, ...] = COMMON_ENV_NAMES
@@ -340,6 +342,7 @@ def validate_openclaw_models(
 
 def configure(args: argparse.Namespace, inputs: HarnessInputs) -> OpenClawConfig:
     model_config = None
+    model_config_path: Path | None = None
     if args.model_config:
         model_config_path = Path(args.model_config).expanduser().resolve()
         if not model_config_path.is_file():
@@ -356,6 +359,7 @@ def configure(args: argparse.Namespace, inputs: HarnessInputs) -> OpenClawConfig
         network=args.network,
         session_id=args.session_id,
         model_config=model_config,
+        model_config_path=model_config_path,
         model_request_timeout_seconds=args.openclaw_model_request_timeout,
         model_max_tokens=args.openclaw_max_tokens,
         pass_env=deduplicate((*COMMON_ENV_NAMES, *args.pass_env)),
@@ -407,9 +411,7 @@ def run_settings(
         "docker_image": inputs.image,
         "container_user": args.container_user,
         "model_config_path": (
-            str(Path(args.model_config).expanduser().resolve())
-            if args.model_config
-            else None
+            str(config.model_config_path) if config.model_config_path else None
         ),
         "model_request_timeout_seconds": args.openclaw_model_request_timeout,
         "model_max_tokens": args.openclaw_max_tokens,
