@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from typing import Any
 
 from roller.docker_runtime import DockerRuntime
 from roller.version import __version__
@@ -116,14 +117,14 @@ def _check_docker(binary: str) -> tuple[bool, str]:
     return True, f"available ({first_line})"
 
 
-def _doctor_facts(args: argparse.Namespace) -> dict[str, object]:
+def _doctor_facts(args: argparse.Namespace) -> dict[str, Any]:
     """Collect every fact the doctor report shows, for both text and JSON output."""
     extras = _check_extras()
     installed_names = {
         extra for extra, status in extras if status.startswith("installed")
     }
     docker_ok, docker_msg = _check_docker(getattr(args, "docker_binary", "docker"))
-    facts: dict[str, object] = {
+    facts: dict[str, Any] = {
         "python": sys.version.split()[0],
         "roller_agent": __version__,
         "docker": {"ok": docker_ok, "message": docker_msg},
@@ -148,25 +149,22 @@ def _doctor_facts(args: argparse.Namespace) -> dict[str, object]:
     return facts
 
 
-def _doctor_text(facts: dict[str, object]) -> None:
+def _doctor_text(facts: dict[str, Any]) -> None:
     print(f"Python: {facts['python']}")
     print(f"roller-agent: {facts['roller_agent']}")
     docker = facts["docker"]
-    assert isinstance(docker, dict)
     print(f"Docker: {docker['message']}")
     if "macos_host_networking" in facts:
         print(f"macOS host networking: {facts['macos_host_networking']}")
 
     print("Optional extras:")
     extras = facts["optional_extras"]
-    assert isinstance(extras, list)
     for extra in extras:
         print(f"  {extra['name']}: {extra['status']}")
     if facts["warning"]:
         print(f"  Warning: {facts['warning']}")
 
     providers = facts["sandbox_providers"]
-    assert isinstance(providers, list)
     if providers:
         print("Sandbox providers:")
         for provider in providers:
@@ -177,7 +175,7 @@ def _doctor_text(facts: dict[str, object]) -> None:
 
 def _doctor(args: argparse.Namespace) -> int:
     facts = _doctor_facts(args)
-    if getattr(args, "json", False):
+    if args.json:
         print(json.dumps(facts, indent=2, ensure_ascii=False))
     else:
         _doctor_text(facts)
