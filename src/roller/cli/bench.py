@@ -39,7 +39,7 @@ def _bench_list_json() -> str:
 
 def _bench(args: argparse.Namespace) -> int:
     if args.bench_command == "list":
-        if getattr(args, "json", False):
+        if args.json:
             print(_bench_list_json())
             return 0
         for adapter in list_benches():
