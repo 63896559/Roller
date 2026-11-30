@@ -28,9 +28,9 @@ The notes of every release name the contributors whose pull requests it includes
 
 Three kinds of contribution follow a written contract and leave the rest of Roller untouched:
 
-- A Harness, which runs another agent: [Adding a Harness](#adding-a-harness).
-- A bench adapter, which turns a benchmark into task rows: [Adding a Bench adapter](#adding-a-bench-adapter).
-- A sandbox provider, which runs a Harness in a remote environment: [Adding a sandbox provider](#adding-a-sandbox-provider).
+- A Harness, which runs another agent: [Adding a Harness](#adding-a-harness), starting from `tests/fixture_harness.py` and `tests/fixture_actf.py`.
+- A bench adapter, which turns a benchmark into task rows: [Adding a Bench adapter](#adding-a-bench-adapter), starting from `tests/fixture_bench.py`.
+- A sandbox provider, which runs a Harness in a remote environment: [Adding a sandbox provider](#adding-a-sandbox-provider), starting from `tests/fixture_sandbox.py`.
 
 ## Development setup
 
@@ -94,14 +94,22 @@ Modules under `src/roller/` follow a strict seven-layer dependency order (each l
 
 A Harness adapter runs one agent for one `RunRequest` and leaves two files: the agent's native trace and an ACTF trajectory converted from it. The collector does the rest: retries, the sample directory, SFT export, resume and the run summary.
 
-Start from `src/roller/harnesses/pi.py`, the smallest built-in Harness. Like Hermes, OpenCode, DeepSeek and Stirrup it subclasses `BridgeHarness` and `BridgeSession` from `src/roller/harnesses/bridge.py`, which start the container, run the turns through a runner script, record the model traffic and collect the outputs; Pi only sets the class attributes and overrides `harness_environment`, `turn_options`, `convert_trace`, `extract_usage`, `version_fields` and `settings`. A Harness that does not fit that shape implements `Harness.run` from `src/roller/harnesses/base.py` directly, as below.
+Start from the fixture Harness, the smallest adapter that meets this contract. `tests/fixture_harness.py` runs the agent in a Docker container, one `docker exec` per message, and `tests/fixture_actf.py` converts the agent's journal to ACTF and usage. Their `CHANGE` comments mark where your agent differs. `tests/test_fixtures.py` runs the fixture through collection, bench grading and the report with a fake Docker runtime:
 
-1. Add the adapter module under `src/roller/harnesses/` with a frozen config dataclass, the `Harness` subclass and a `CLI_OPTIONS` tuple of `OptionSpec`s, each with a `yaml_key`.
+```bash
+sed -e 's/fixture/myagent/g' -e 's/Fixture/MyAgent/g' tests/fixture_harness.py > src/roller/harnesses/myagent.py
+sed -e 's/fixture/myagent/g' -e 's/Fixture/MyAgent/g' tests/fixture_actf.py > src/roller/actf/myagent.py
+python -m pytest tests/test_fixtures.py
+```
+
+The fixture leaves out task input files, the `results/` output directory and the `provenance` block, described under [Run lifecycle](#run-lifecycle). An agent that a runner script can drive gets them from `BridgeHarness` and `BridgeSession` in `src/roller/harnesses/bridge.py`, which also record the model traffic. Pi, Hermes, OpenCode, DeepSeek and Stirrup subclass them; `src/roller/harnesses/pi.py` only sets the class attributes and overrides `harness_environment`, `turn_options`, `convert_trace`, `extract_usage`, `version_fields` and `settings`.
+
+1. Add the adapter module under `src/roller/harnesses/` with a frozen config dataclass, the Harness class and a `CLI_OPTIONS` tuple of `OptionSpec`s, each with a `yaml_key`. A Harness that runs benches subclasses `InteractiveHarness`, as described under [Bench grading](#bench-grading).
 2. Add the converter and usage extractor in `src/roller/actf/<name>.py`.
 3. Add a `HarnessCapabilities` entry to `HARNESSES` in `src/roller/harness_registry.py`; `HARNESS_NAMES` follows from it and gives `--harness` its choices.
 4. Wire the CLI, as listed under [CLI wiring](#cli-wiring).
 5. Add `docker/<name>/Dockerfile` and its image to `scripts/prebuilt_images.py`.
-6. Test with a fake runtime or a scripted agent so the suite needs neither Docker nor a model, as `tests/test_pi.py` and the documented Harness in `tests/test_collector.py` do.
+6. Test with a fake runtime so the suite needs neither Docker nor a model: `HostRuntime` in `tests/test_fixtures.py` and `FakeRuntime` in `tests/test_pi.py` replace `DockerRuntime.run`, the process boundary in `src/roller/docker_runtime.py`.
 
 ### Run lifecycle
 
@@ -133,121 +141,6 @@ A Harness module must not import `roller.actf`, which sits in a later layer. It 
 | `attach_images` | no | The agent accepts `files.attach_images` on a user message |
 | `chat_completions`, `cache_trace` | no | The path `--token-ids` records under the API base, and whether a cache trace is required |
 
-The smallest complete Harness and converter:
-
-```python
-# src/roller/harnesses/myagent.py
-import subprocess
-import time
-from dataclasses import dataclass
-
-from roller.harness_registry import convert_native_trace, extract_native_usage
-from roller.harnesses.base import Harness
-from roller.models import HarnessResult
-
-
-@dataclass(frozen=True)
-class MyAgentConfig:
-    docker_image: str = "roller-myagent:1.0.0"
-    keep_thinking: bool = True
-
-
-class MyAgentHarness(Harness):
-    name = "myagent"
-
-    def __init__(self, config, worker_slot):
-        self.config, self.worker_slot = config, worker_slot
-
-    def run(self, request, output_dir, attempt):
-        started = time.monotonic()
-        trace = output_dir / "rollout" / f"myagent.attempt-{attempt}.jsonl"
-        trajectory = output_dir / "rollout" / f"actf.attempt-{attempt}.json"
-        trace.parent.mkdir(parents=True, exist_ok=True)
-        status, error = "ok", None
-        try:
-            self.launch(request, trace)
-        except subprocess.TimeoutExpired:
-            status, error = "timeout", f"task exceeded {request.timeout_seconds}s"
-        if not trace.is_file():
-            return HarnessResult.error_result(
-                error or "no native trace", time.monotonic() - started
-            )
-        keep_thinking = self.config.keep_thinking
-        convert_native_trace(self.name, trace, trajectory, keep_thinking=keep_thinking)
-        return HarnessResult(
-            status=status,
-            error=error,
-            elapsed_seconds=time.monotonic() - started,
-            usage=extract_native_usage(self.name, trace),
-            trace_path=str(trace),
-            trajectory_path=str(trajectory),
-            metadata={
-                "raw_trace_schema": "myagent-events/v1",
-                "settings": {"keep_thinking": keep_thinking},
-            },
-        )
-
-    def launch(self, request, trace):
-        """Start the agent on request.task.prompts with request.model, stop it
-        after request.timeout_seconds, and write its journal to trace."""
-        raise NotImplementedError
-```
-
-```python
-# src/roller/actf/myagent.py
-import json
-
-from roller.actf import openclaw_events_to_actf
-from roller.storage import atomic_write_json
-from roller.usage import ZERO_USAGE
-
-
-def read_myagent_events(source):
-    lines = source.read_text(encoding="utf-8").splitlines()
-    return [json.loads(line) for line in lines if line.strip()]
-
-
-def convert_myagent_trace(source, destination, *, keep_thinking=True):
-    rows = []
-    for event in read_myagent_events(source):
-        message = {"role": event["role"], "content": event["content"]}
-        if event["role"] == "assistant":
-            usage = event.get("usage", {})
-            message["content"] = [{"type": "text", "text": event["content"]}]
-            message["usage"] = {
-                "input": usage.get("prompt_tokens", 0),
-                "output": usage.get("completion_tokens", 0),
-            }
-            message["stopReason"] = event.get("finish_reason", "stop")
-        rows.append(
-            {"type": "message", "timestamp": event["timestamp"], "message": message}
-        )
-    trajectory = openclaw_events_to_actf(rows, keep_thinking=keep_thinking)
-    atomic_write_json(destination, trajectory)
-    return trajectory
-
-
-def extract_myagent_usage(source):
-    totals = dict(ZERO_USAGE)
-    for event in read_myagent_events(source):
-        if event["role"] == "assistant":
-            usage = event.get("usage", {})
-            totals["request_count"] += 1
-            totals["input_tokens"] += usage.get("prompt_tokens", 0)
-            totals["output_tokens"] += usage.get("completion_tokens", 0)
-    totals["total_tokens"] = totals["input_tokens"] + totals["output_tokens"]
-    return totals
-```
-
-```python
-# src/roller/harness_registry.py, in HARNESSES
-"myagent": HarnessCapabilities(
-    "My Agent",
-    trace_converter="roller.actf.myagent:convert_myagent_trace",
-    usage_extractor="roller.actf.myagent:extract_myagent_usage",
-),
-```
-
 ### CLI wiring
 
 Every Harness is listed by name in these places; follow the `pi` entries:
@@ -258,22 +151,42 @@ Every Harness is listed by name in these places; follow the `pi` entries:
 | `src/roller/cli/parser.py` | The help group in `_HARNESS_GROUP_LABELS`, and the `--<name>-image`, `--<name>-api-base` and `--<name>-api-key-env` overrides for mixed-Harness task files |
 | `src/roller/option_specs.py`, `src/roller/benches/run_config.py` | Those three overrides in `COLLECT_ONLY_FLAGS`, and their defaults in the run configuration namespace |
 | `src/roller/cli/harness_setup.py` | In `build_harness_setup`: the API base, the API key variable, the `ROLLER_<NAME>_IMAGE` default, the config built from the parsed options, and the reasoning effort check. In `build_harness_configurations`: the settings recorded in `info.json` and in the run lock, so `--resume` refuses to mix samples collected with different settings |
-| `src/roller/cli/collect.py` | The class in the `harness_types` factory |
+| `src/roller/cli/collect.py` | The class in the `harness_types` factory. It replaces `docker_image`, `workspace_container_path` and `preflight_image_digest` in the config for each task, so the config needs those three fields |
 | `schemas/task.schema.json`, `schemas/bench-run.schema.json` | The name in the `harness` enums |
 
 `tests/test_bench_run_config.py` fails while a `roller collect` flag is neither mapped to a YAML key nor in `COLLECT_ONLY_FLAGS`, and `tests/test_examples.py` fails while the task schema's enum differs from `HARNESS_NAMES`.
 
 ### Interactive sessions
 
-`Harness.run` is enough for a task list whose messages the Harness sends itself. Subclass `InteractiveHarness` instead when the Harness should take part in tasks with a `user_simulator`: `ConversationManager` in `src/roller/conversation.py` then opens one session for the agent and one for the simulator through `create_session`, and alternates `send` on them until the simulator stops. An `InteractiveSession` implements `start`, `send` (one user message in, a `TurnResult` with the visible reply out) and `finish`, which returns the same `HarnessResult` as `run`. `reset` is optional and starts a fresh conversation in the same workspace; bridge Harnesses that set `supports_reset` call it for a message with `new_session: true`.
+`Harness.run` is enough for a task list whose messages the Harness sends itself. Subclass `InteractiveHarness` instead when the Harness should run benches or take part in tasks with a `user_simulator`: `ConversationManager` in `src/roller/conversation.py` then opens one session for the agent and one for the simulator through `create_session`, and alternates `send` on them until the simulator stops. An `InteractiveSession` implements `start`, `send` (one user message in, a `TurnResult` with the visible reply out) and `finish`, which returns the same `HarnessResult` as `run`. `reset` is optional and starts a fresh conversation in the same workspace; bridge Harnesses that set `supports_reset` call it for a message with `new_session: true`.
+
+### Bench grading
+
+`roller collect --bench` wraps the Harness in `GradedHarness` from `src/roller/benches/grading.py`. It drives the session itself and runs the bench's grader after the last turn and before `finish`, while the container is still up. Only an `InteractiveHarness` can be wrapped: with any other Harness the run stops at its first sample with `bench grading requires an interactive harness`. The grader reads these from the session:
+
+| Attribute | Role |
+| --- | --- |
+| `container`, `container_started` | The container the grader runs in, and whether it is up; without one the sample gets no score |
+| `harness.runtime` | The `DockerRuntime` the grader's commands go through |
+| `harness.config.workspace_container_path` | The directory the grader runs in and receives as `workspace_path` |
+| `transcript_container_path` | Optional. The native trace the grader receives as `transcript`, unless the bench sets `GradeSpec.transcript_path` |
+
+The grader runs with the `python3` of the container's image.
 
 ## Adding a Bench adapter
 
 An adapter translates: it reads a checked-out benchmark under `--bench-root` and returns ordinary `roller.task/v1` rows, each carrying its scorer in a `bench` block. The collect path is unchanged, and the adapter never starts a container.
 
+Start from `tests/fixture_bench.py`, the smallest adapter that meets this contract; its `CHANGE` comments mark where your bench differs. `tests/test_fixtures.py` loads a synthetic bench root with it, collects the rows with the fixture Harness, grades them and builds the report:
+
+```bash
+sed -e 's/fixture-bench/mybench/g' -e 's/FixtureBench/MyBench/g' tests/fixture_bench.py > src/roller/benches/mybench.py
+python -m pytest tests/test_fixtures.py
+```
+
 1. Subclass `BenchAdapter` from `src/roller/benches/base.py` in a module under `src/roller/benches/`.
 2. Add an instance to the tuple that builds `BENCHES` in `src/roller/benches/__init__.py`, and export the class from `__all__` there.
-3. Test `load` against a small synthetic root, as the existing adapters do, so the suite needs neither Docker nor network access.
+3. Test `load` against a small synthetic root so the suite needs neither Docker nor network access, as `tests/test_fixtures.py` does for the fixture.
 
 | Member | Needed | Role |
 | --- | --- | --- |
@@ -286,67 +199,7 @@ An adapter translates: it reads a checked-out benchmark under `--bench-root` and
 | `required_env(binding)` | no | Groups of alternative variable names, one of which must be set before any container starts; defaults to `bench.grade.env` |
 | `aggregate(samples)` | no | The report summary; defaults to the mean score over every sample |
 
-The smallest complete adapter:
-
-```python
-import json
-import math
-
-from roller.benches.base import BenchAdapter, BenchBinding, BenchFormatError, GradeSpec
-
-# Runs inside the task's container after the agent exits, and returns a dict.
-GRADER = """\
-import os
-
-
-def grade(transcript, workspace_path):
-    answer = os.path.join(workspace_path, "answer.txt")
-    return {"overall_score": 1.0 if os.path.exists(answer) else 0.0}
-"""
-
-
-class MyBenchAdapter(BenchAdapter):
-    name = "mybench"
-    description = "One JSON task per file under tasks/"
-
-    def load(
-        self,
-        root,
-        *,
-        categories=None,
-        task_ids=None,
-        variant=None,
-        timeout_multiplier=1.0,
-    ):
-        if variant is not None:
-            raise BenchFormatError(f"{self.name}: this bench has no variants")
-        rows = []
-        for path in sorted(root.glob("tasks/*.json")):
-            task = json.loads(path.read_text(encoding="utf-8"))
-            if task_ids and task["id"] not in task_ids:
-                continue
-            if categories and task.get("category") not in categories:
-                continue
-            binding = BenchBinding(
-                name=self.name,
-                category=task.get("category"),
-                grade=GradeSpec(code=GRADER, env_names=("MYBENCH_JUDGE_KEY",)),
-            )
-            rows.append(
-                {
-                    "schema_version": "roller.task/v1",
-                    "id": task["id"],
-                    "prompt": task["prompt"],
-                    "timeout_seconds": max(
-                        1, math.ceil(task["timeout_seconds"] * timeout_multiplier)
-                    ),
-                    "bench": binding.as_dict(),
-                }
-            )
-        return rows
-```
-
-The grader runs before teardown, so it can read the workspace the agent just wrote. A grader that must run on the collector instead copies its inputs out with `GradeSpec.collector_files`, and an answer key is staged from the host with `GradeSpec.stage` rather than shipped in the task's own seed files.
+The grader runs in the task's container with the image's `python3`, after the agent's last turn and before teardown, so it can read the workspace the agent just wrote. A grader that must run on the collector instead copies its inputs out with `GradeSpec.collector_files`, and an answer key is staged from the host with `GradeSpec.stage` rather than shipped in the task's own seed files.
 
 ## Adding a sandbox provider
 
@@ -358,6 +211,13 @@ myprovider = "my_provider:MyProvider"
 ```
 
 Roller loads that entry point and calls it with no arguments. `--sandbox-provider myprovider --sandbox-template NAME` select the provider and the template it runs in, `roller doctor` lists the providers installed next to Roller, and the template installs the same Roller version because `roller.sandbox_wire` runs inside it.
+
+Start from `tests/fixture_sandbox.py`, the smallest provider: it keeps a box's files in memory and runs nothing, and each `CHANGE` comment marks a call to your provider's API. `tests/test_fixtures.py` drives it through `SandboxRun`, which records each instance so that a stopped run can release it:
+
+```bash
+sed 's/Fixture/My/g' tests/fixture_sandbox.py > ../my-provider/my_provider.py
+python -m pytest tests/test_fixtures.py -k sandbox
+```
 
 | Interface | Member | Contract |
 | --- | --- | --- |
