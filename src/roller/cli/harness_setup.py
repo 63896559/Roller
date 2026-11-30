@@ -18,14 +18,17 @@ from roller.cli.preflight import (
     _validate_openclaw_models,
     _validate_thinking_requests,
 )
-from roller.harness_registry import HARNESSES
+from roller.harness_registry import (
+    HARNESSES,
+    api_overrides,
+    image_override,
+    resolve,
+)
 from roller.harnesses.claude_code_config import (
-    DEFAULT_CLAUDE_CODE_IMAGE,
     ClaudeCodeConfig,
     claude_effort,
 )
 from roller.harnesses.codex_config import (
-    DEFAULT_CODEX_IMAGE,
     CodexConfig,
     codex_effort,
     redact_api_base,
@@ -34,13 +37,11 @@ from roller.harnesses.config_overrides import recorded_config_assignments
 from roller.harnesses.container import PROXY_ENV_NAMES
 from roller.harnesses.deepseek import (
     DEEPSEEK_VERSION,
-    DEFAULT_DEEPSEEK_IMAGE,
     DeepSeekConfig,
     deepseek_effort,
 )
 from roller.harnesses.gateway_ports import DEFAULT_GATEWAY_PORT
 from roller.harnesses.hermes import (
-    DEFAULT_HERMES_IMAGE,
     HERMES_REVISION,
     HermesConfig,
     hermes_effort,
@@ -49,24 +50,21 @@ from roller.harnesses.openclaw_config import (
     COMMON_ENV_NAMES as OPENCLAW_COMMON_ENV_NAMES,
 )
 from roller.harnesses.openclaw_config import (
-    DEFAULT_OPENCLAW_IMAGE,
     OpenClawConfig,
     load_model_config,
 )
 from roller.harnesses.opencode import (
-    DEFAULT_OPENCODE_IMAGE,
     OPENCODE_VERSION,
     OpenCodeConfig,
     opencode_effort,
 )
 from roller.harnesses.pi import (
-    DEFAULT_PI_IMAGE,
     PI_TOOLS,
     PI_VERSION,
     PiConfig,
     pi_effort,
 )
-from roller.harnesses.stirrup import DEFAULT_STIRRUP_IMAGE, STIRRUP_TOOLS, StirrupConfig
+from roller.harnesses.stirrup import STIRRUP_TOOLS, StirrupConfig
 from roller.redaction import redact_anthropic_base_url
 from roller.thinking import normalize_thinking
 from roller.thinking_capabilities import (
@@ -107,29 +105,6 @@ def build_harness_setup(
             args.api_base = os.environ.get("OPENAI_BASE_URL")
         elif selected_harnesses == {"claude-code"}:
             args.api_base = os.environ.get("ANTHROPIC_BASE_URL")
-    api_bases = {
-        "hermes": args.hermes_api_base
-        or requested_api_base
-        or os.environ.get("OPENAI_BASE_URL"),
-        "opencode": args.opencode_api_base
-        or requested_api_base
-        or os.environ.get("OPENAI_BASE_URL"),
-        "deepseek": args.deepseek_api_base
-        or requested_api_base
-        or os.environ.get("DEEPSEEK_BASE_URL"),
-        "pi": args.pi_api_base
-        or requested_api_base
-        or os.environ.get("OPENAI_BASE_URL"),
-        "stirrup": args.stirrup_api_base
-        or requested_api_base
-        or os.environ.get("OPENAI_BASE_URL"),
-        "codex": args.codex_api_base
-        or requested_api_base
-        or os.environ.get("OPENAI_BASE_URL"),
-        "claude-code": args.claude_api_base
-        or requested_api_base
-        or os.environ.get("ANTHROPIC_BASE_URL"),
-    }
     requested_api_key_env = args.api_key_env
     if args.api_key_env is None:
         args.api_key_env = (
@@ -137,47 +112,25 @@ def build_harness_setup(
             if selected_harnesses == {"claude-code"}
             else "OPENAI_API_KEY"
         )
-    api_key_envs = {
-        "hermes": args.hermes_api_key_env or requested_api_key_env or "OPENAI_API_KEY",
-        "opencode": args.opencode_api_key_env
-        or requested_api_key_env
-        or "OPENAI_API_KEY",
-        "deepseek": args.deepseek_api_key_env
-        or requested_api_key_env
-        or "DEEPSEEK_API_KEY",
-        "pi": args.pi_api_key_env or requested_api_key_env or "OPENAI_API_KEY",
-        "stirrup": args.stirrup_api_key_env
-        or requested_api_key_env
-        or "OPENAI_API_KEY",
-        "codex": args.codex_api_key_env or requested_api_key_env or "OPENAI_API_KEY",
-        "claude-code": args.claude_api_key_env
-        or requested_api_key_env
-        or "ANTHROPIC_API_KEY",
-    }
-    defaults = {
-        "hermes": os.environ.get("ROLLER_HERMES_IMAGE", DEFAULT_HERMES_IMAGE),
-        "opencode": os.environ.get("ROLLER_OPENCODE_IMAGE", DEFAULT_OPENCODE_IMAGE),
-        "deepseek": os.environ.get("ROLLER_DEEPSEEK_IMAGE", DEFAULT_DEEPSEEK_IMAGE),
-        "pi": os.environ.get("ROLLER_PI_IMAGE", DEFAULT_PI_IMAGE),
-        "stirrup": os.environ.get("ROLLER_STIRRUP_IMAGE", DEFAULT_STIRRUP_IMAGE),
-        "openclaw": os.environ.get("ROLLER_OPENCLAW_IMAGE", DEFAULT_OPENCLAW_IMAGE),
-        "codex": os.environ.get("ROLLER_CODEX_IMAGE", DEFAULT_CODEX_IMAGE),
-        "claude-code": os.environ.get(
-            "ROLLER_CLAUDE_CODE_IMAGE", DEFAULT_CLAUDE_CODE_IMAGE
-        ),
-    }
-    image_overrides = {
-        "hermes": args.hermes_image,
-        "opencode": args.opencode_image,
-        "deepseek": args.deepseek_image,
-        "pi": args.pi_image,
-        "stirrup": args.stirrup_image,
-        "openclaw": args.openclaw_image,
-        "codex": args.codex_image,
-        "claude-code": args.claude_code_image,
-    }
+    api_bases: dict[str, str | None] = {}
+    api_key_envs: dict[str, str] = {}
+    for name, capability in HARNESSES.items():
+        if not capability.api_key_env:
+            continue
+        base, key = (getattr(args, item.resolved_dest) for item in api_overrides(name))
+        api_bases[name] = (
+            base or requested_api_base or os.environ.get(capability.base_url_env)
+        )
+        api_key_envs[name] = key or requested_api_key_env or capability.api_key_env
     images = {
-        name: (image_overrides[name] or args.docker_image or defaults[name])
+        name: (
+            getattr(args, image_override(name).resolved_dest)
+            or args.docker_image
+            or os.environ.get(
+                f"ROLLER_{name.upper().replace('-', '_')}_IMAGE",
+                resolve(HARNESSES[name].default_image),
+            )
+        )
         for name in selected_harnesses
     }
     args.docker_image = args.docker_image or images[args.harness]

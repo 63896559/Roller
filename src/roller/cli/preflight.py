@@ -213,7 +213,7 @@ def _preflight_environment(
         host_environment(request.task, configs[agent].pass_env)
         spec = request.task.user_simulator
         for name in (agent, *([spec.harness] if spec is not None else [])):
-            if name != "openclaw":
+            if HARNESSES[name].api_key_env:
                 host_api_key(HARNESSES[name].label, configs[name].api_key_env)
 
 

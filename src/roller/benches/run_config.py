@@ -17,8 +17,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from roller.benches import get_bench
-from roller.harness_registry import HARNESSES
-from roller.harnesses import HARNESS_API_PROTOCOL, HARNESS_CLI_OPTIONS
+from roller.harness_registry import HARNESSES, harness_options, override_options
 from roller.option_specs import (
     BENCH_SELECTION_OPTIONS,
     COLLECT_ONLY_FLAGS,
@@ -181,36 +180,18 @@ def _default_collect_values() -> dict[str, Any]:
         "task_timeouts": False,
         "log_level": "INFO",
         "docker_image": None,
-        "openclaw_image": None,
-        "codex_image": None,
-        "hermes_image": None,
-        "opencode_image": None,
-        "deepseek_image": None,
-        "pi_image": None,
-        "stirrup_image": None,
-        "claude_code_image": None,
         "api_base": None,
-        "hermes_api_base": None,
-        "hermes_api_key_env": None,
-        "opencode_api_base": None,
-        "deepseek_api_base": None,
-        "pi_api_base": None,
-        "opencode_api_key_env": None,
-        "deepseek_api_key_env": None,
-        "pi_api_key_env": None,
-        "stirrup_api_base": None,
-        "stirrup_api_key_env": None,
-        "codex_api_base": None,
-        "claude_api_base": None,
         "api_key_env": None,
-        "codex_api_key_env": None,
-        "claude_api_key_env": None,
     }
     values.update(default_namespace(BENCH_SELECTION_OPTIONS))
     values.update(default_namespace(EXECUTION_CORE_OPTIONS))
     values.update(default_namespace(EXECUTION_RUNTIME_OPTIONS))
-    for options in HARNESS_CLI_OPTIONS.values():
-        values.update(default_namespace(options))
+    for name in HARNESSES:
+        # A run configuration has one Harness, set through ``harness.image``,
+        # ``model.base_url`` and ``model.api_key_env``, so the per-Harness
+        # overrides for mixed-Harness task files keep their defaults.
+        values.update(default_namespace(override_options(name)))
+        values.update(default_namespace(harness_options(name)))
     return values
 
 
@@ -478,7 +459,7 @@ def load_bench_run_plan(
             raise ValueError(
                 f"{harness_id} requires model.base_url and model.api_key_env"
             )
-        expected_protocol = HARNESS_API_PROTOCOL[harness_id]
+        expected_protocol = HARNESSES[harness_id].api_protocol
         if api_protocol is not None and api_protocol != expected_protocol:
             raise ValueError(
                 f"model.api_protocol must be {expected_protocol!r} for {harness_id}"
@@ -496,7 +477,7 @@ def load_bench_run_plan(
     collect_values["docker_image"] = _optional_string(harness, "image", "harness")
     _apply_option_map(
         collect_values,
-        option_map(HARNESS_CLI_OPTIONS[harness_id]),
+        option_map(harness_options(harness_id)),
         harness_extra,
         "harness.extra",
     )
@@ -537,7 +518,7 @@ def load_bench_run_plan(
                 "api_key_env": api_key_env,
                 "api_protocol": (
                     api_protocol
-                    or HARNESS_API_PROTOCOL.get(harness_id)
+                    or HARNESSES[harness_id].api_protocol
                     or ("openai-completions" if base_url is not None else None)
                 ),
                 "thinking": thinking,

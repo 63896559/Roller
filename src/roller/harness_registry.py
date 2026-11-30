@@ -7,6 +7,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any
 
+from roller.option_specs import OptionSpec
+
 
 @dataclass(frozen=True)
 class HarnessCapabilities:
@@ -23,6 +25,19 @@ class HarnessCapabilities:
     # From the API base to the Chat Completions endpoint whose calls
     # ``--token-ids`` records.
     chat_completions: str = "/chat/completions"
+    # ``module:attribute`` references, imported when first used so that this
+    # module never imports a Harness adapter.
+    default_image: str = ""
+    cli_options: str = ""
+    # The help group of ``cli_options`` and the override flags; ``label`` when empty.
+    title: str = ""
+    # ``--<api_flag>-api-base`` and ``--<api_flag>-api-key-env``; the Harness
+    # name when empty. With ``api_key_env`` empty the Harness takes neither.
+    api_flag: str = ""
+    base_url_env: str = "OPENAI_BASE_URL"
+    api_key_env: str = "OPENAI_API_KEY"
+    # The ``model.api_protocol`` a bench run configuration may name.
+    api_protocol: str = ""
 
 
 HARNESSES = {
@@ -35,6 +50,9 @@ HARNESSES = {
         compaction_mode="openclaw",
         allows_raw_only_actf=True,
         attach_images=True,
+        default_image="roller.harnesses.openclaw_config:DEFAULT_OPENCLAW_IMAGE",
+        cli_options="roller.harnesses.openclaw_config:CLI_OPTIONS",
+        api_key_env="",
     ),
     "codex": HarnessCapabilities(
         "Codex",
@@ -43,6 +61,9 @@ HARNESSES = {
         usage_extractor="roller.usage:extract_codex_usage",
         compaction_mode="codex",
         attach_images=True,
+        default_image="roller.harnesses.codex_config:DEFAULT_CODEX_IMAGE",
+        cli_options="roller.harnesses.codex_config:CLI_OPTIONS",
+        api_protocol="openai-responses",
     ),
     "claude-code": HarnessCapabilities(
         "Claude Code",
@@ -53,6 +74,12 @@ HARNESSES = {
         attach_images=True,
         # Its API base has no version segment.
         chat_completions="/v1/chat/completions",
+        default_image="roller.harnesses.claude_code_config:DEFAULT_CLAUDE_CODE_IMAGE",
+        cli_options="roller.harnesses.claude_code_config:CLI_OPTIONS",
+        api_flag="claude",
+        base_url_env="ANTHROPIC_BASE_URL",
+        api_key_env="ANTHROPIC_API_KEY",
+        api_protocol="anthropic-messages",
     ),
     "hermes": HarnessCapabilities(
         "Hermes",
@@ -60,6 +87,9 @@ HARNESSES = {
         capture_reader_kwargs=(("harness", "hermes"),),
         trace_converter="roller.actf.hermes:convert_hermes_trace",
         usage_extractor="roller.actf.hermes:extract_hermes_usage",
+        default_image="roller.harnesses.hermes:DEFAULT_HERMES_IMAGE",
+        cli_options="roller.harnesses.hermes:CLI_OPTIONS",
+        api_protocol="openai-completions",
     ),
     "opencode": HarnessCapabilities(
         "OpenCode",
@@ -69,6 +99,9 @@ HARNESSES = {
         compaction_mode="opencode",
         allows_raw_only_actf=True,
         attach_images=True,
+        default_image="roller.harnesses.opencode:DEFAULT_OPENCODE_IMAGE",
+        cli_options="roller.harnesses.opencode:CLI_OPTIONS",
+        api_protocol="openai-completions",
     ),
     "deepseek": HarnessCapabilities(
         "DeepSeek Harness",
@@ -76,6 +109,12 @@ HARNESSES = {
         capture_reader_kwargs=(("harness", "deepseek"),),
         trace_converter="roller.actf.deepseek:convert_deepseek_trace",
         usage_extractor="roller.actf.deepseek:extract_deepseek_usage",
+        default_image="roller.harnesses.deepseek:DEFAULT_DEEPSEEK_IMAGE",
+        cli_options="roller.harnesses.deepseek:CLI_OPTIONS",
+        title="DeepSeek",
+        base_url_env="DEEPSEEK_BASE_URL",
+        api_key_env="DEEPSEEK_API_KEY",
+        api_protocol="openai-completions",
     ),
     "pi": HarnessCapabilities(
         "Pi Agent",
@@ -85,6 +124,10 @@ HARNESSES = {
         usage_extractor="roller.actf.pi:extract_pi_usage",
         compaction_mode="pi",
         attach_images=True,
+        default_image="roller.harnesses.pi:DEFAULT_PI_IMAGE",
+        cli_options="roller.harnesses.pi:CLI_OPTIONS",
+        title="Pi",
+        api_protocol="openai-completions",
     ),
     "stirrup": HarnessCapabilities(
         "Stirrup",
@@ -92,6 +135,9 @@ HARNESSES = {
         trace_converter="roller.actf.stirrup:convert_stirrup_trace",
         usage_extractor="roller.actf.stirrup:extract_stirrup_usage",
         compaction_mode="stirrup",
+        default_image="roller.harnesses.stirrup:DEFAULT_STIRRUP_IMAGE",
+        cli_options="roller.harnesses.stirrup:CLI_OPTIONS",
+        api_protocol="openai-completions",
     ),
 }
 
@@ -112,23 +158,63 @@ def allows_raw_only_actf(harness: object) -> bool:
     return capability.allows_raw_only_actf if capability is not None else False
 
 
+def resolve(reference: str) -> Any:
+    """Import the attribute a ``module:attribute`` reference names."""
+    module_name, attribute = reference.split(":", 1)
+    return getattr(import_module(module_name), attribute)
+
+
 def read_native_capture(harness: str, directory: Path) -> Any:
     """Load a harness's native evidence reader without importing adapters at startup."""
     capability = HARNESSES[harness]
-    module_name, reader_name = capability.capture_reader.split(":", 1)
-    reader = getattr(import_module(module_name), reader_name)
+    reader = resolve(capability.capture_reader)
     return reader(directory, **dict(capability.capture_reader_kwargs))
 
 
 def convert_native_trace(harness: str, *args: Any, **kwargs: Any) -> Any:
     """Invoke a harness's ACTF converter without coupling harness adapters to ACTF."""
-    module_name, func_name = HARNESSES[harness].trace_converter.split(":", 1)
-    converter = getattr(import_module(module_name), func_name)
-    return converter(*args, **kwargs)
+    return resolve(HARNESSES[harness].trace_converter)(*args, **kwargs)
 
 
 def extract_native_usage(harness: str, *args: Any, **kwargs: Any) -> Any:
     """Invoke a harness's usage extractor without coupling harness adapters to ACTF."""
-    module_name, func_name = HARNESSES[harness].usage_extractor.split(":", 1)
-    extractor = getattr(import_module(module_name), func_name)
-    return extractor(*args, **kwargs)
+    return resolve(HARNESSES[harness].usage_extractor)(*args, **kwargs)
+
+
+def harness_options(harness: str) -> tuple[OptionSpec, ...]:
+    """The ``roller collect`` options a Harness declares in its ``CLI_OPTIONS``."""
+    reference = HARNESSES[harness].cli_options
+    return resolve(reference) if reference else ()
+
+
+def image_override(harness: str) -> OptionSpec:
+    """``--<name>-image``, the Harness image in a mixed-Harness task file."""
+    capability = HARNESSES[harness]
+    title = capability.title or capability.label
+    return OptionSpec(
+        f"--{harness}-image", help=f"{title} image override (for mixed Harness runs)"
+    )
+
+
+def api_overrides(harness: str) -> tuple[OptionSpec, ...]:
+    """The Harness's own API base and key variable in a mixed-Harness task file."""
+    capability = HARNESSES[harness]
+    if not capability.api_key_env:
+        return ()
+    title = capability.title or capability.label
+    prefix = capability.api_flag or harness
+    return (
+        OptionSpec(
+            f"--{prefix}-api-base",
+            help=f"{title}-only API base override (for mixed Harness runs)",
+        ),
+        OptionSpec(
+            f"--{prefix}-api-key-env",
+            help=f"{title}-only API key environment variable",
+        ),
+    )
+
+
+def override_options(harness: str) -> tuple[OptionSpec, ...]:
+    """Every per-Harness override flag; a run configuration sets none of them."""
+    return (image_override(harness), *api_overrides(harness))
