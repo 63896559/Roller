@@ -161,7 +161,19 @@ mkdir roller-quickstart && cd roller-quickstart
 roller init                     # writes the example tasks and configuration templates
 ```
 
-### 2. Model configuration
+### 2. Shell completion
+
+Roller prints completion scripts for bash, zsh and fish. Load the one for your shell; add the command to your shell profile to keep it:
+
+```bash
+eval "$(roller completion bash)"   # bash
+eval "$(roller completion zsh)"    # zsh
+roller completion fish > ~/.config/fish/completions/roller.fish
+```
+
+Completion covers subcommands, flags and fixed choices such as `--harness`, `--bench` and `--format`. It uses only the CLI's own parser, with no extra dependency.
+
+### 3. Model configuration
 
 Copy the environment template, set `MY_PROXY_BASE_URL` and `MY_PROXY_API_KEY`, and export the variables to the current shell:
 
@@ -173,7 +185,7 @@ set -a; source examples/env/api.env; set +a
 
 In [`examples/config/openclaw/models.json`](examples/config/openclaw/models.json), set the model `id` to the model name used by the service. Commands reference a model as `<provider>/<id>`; with the example file, the model reference is `my-openai-proxy/my-model`. For services that support only `/chat/completions`, change `api` from `openai-responses` to `openai-completions`.
 
-### 3. Collection
+### 4. Collection
 
 ```bash
 roller collect \
@@ -186,7 +198,7 @@ roller collect \
 
 Add `--dry-run` first to parse the tasks, validate the input files and print the planned rollouts without starting containers or calling the model API. To compare models, repeat `--model`; each task then runs once per model.
 
-### 4. Viewer
+### 5. Viewer
 
 ```bash
 roller view runs/quickstart
