@@ -194,6 +194,25 @@ roller view runs/quickstart
 
 Open the URL printed in the terminal (default `http://127.0.0.1:17865`).
 
+### Shell completion
+
+To use shell completion before its first release, reinstall Roller from the main branch with your usual installer.
+
+```bash
+uv tool install --force "git+https://github.com/Valen-Team/Roller.git"  # uv
+python -m pip install --force-reinstall "git+https://github.com/Valen-Team/Roller.git"  # pip
+```
+
+Load the script for your shell. Add the corresponding command to your shell profile to load it in new sessions:
+
+```bash
+eval "$(roller completion bash)"  # bash
+autoload -Uz compinit && compinit && eval "$(roller completion zsh)"  # zsh
+roller completion fish | source   # fish
+```
+
+Completion covers subcommands, flags and fixed choices such as `--harness`, `--bench` and `--format`.
+
 ### Long runs
 
 - **Progress.** Collection checks the required credentials up front, logs progress, ETA and heartbeats to `collect.log`, and stops dispatch after 10 consecutive errors (`--max-consecutive-errors 0` disables this).
@@ -461,6 +480,9 @@ ruff format --check
     </td>
     <td align="center">
       <a href="https://github.com/0xjoma"><img src="https://github.com/0xjoma.png?size=128" width="64" height="64" alt="0xjoma"><br><sub><b>0xjoma</b></sub></a>
+    </td>
+    <td align="center">
+      <a href="https://github.com/63896559"><img src="https://github.com/63896559.png?size=128" width="64" height="64" alt="63896559"><br><sub><b>63896559</b></sub></a>
     </td>
   </tr>
 </table>
