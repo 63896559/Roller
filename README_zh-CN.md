@@ -161,19 +161,7 @@ mkdir roller-quickstart && cd roller-quickstart
 roller init                     # 写入示例 task 和配置模板
 ```
 
-### 2. Shell 补全
-
-Roller 可以为 bash、zsh 和 fish 输出补全脚本。按所用 shell 加载即可；将命令写入 shell 配置文件可长期生效：
-
-```bash
-eval "$(roller completion bash)"   # bash
-eval "$(roller completion zsh)"    # zsh
-roller completion fish > ~/.config/fish/completions/roller.fish
-```
-
-补全范围覆盖子命令、选项，以及 `--harness`、`--bench`、`--format` 等固定取值。它只使用 CLI 自身的解析器，不需要额外依赖。
-
-### 3. 配置模型
+### 2. 配置模型
 
 复制环境变量模板，设置 `MY_PROXY_BASE_URL` 和 `MY_PROXY_API_KEY`，并将变量导出到当前 shell：
 
@@ -185,7 +173,7 @@ set -a; source examples/env/api.env; set +a
 
 在 [`examples/config/openclaw/models.json`](examples/config/openclaw/models.json) 中，将模型 `id` 设置为服务端使用的模型名称。命令中以 `<provider>/<id>` 引用模型；使用示例文件时，模型引用为 `my-openai-proxy/my-model`。若服务仅支持 `/chat/completions`，需将 `api` 由 `openai-responses` 改为 `openai-completions`。
 
-### 4. 采集
+### 3. 采集
 
 ```bash
 roller collect \
@@ -198,13 +186,32 @@ roller collect \
 
 可以先加 `--dry-run`：解析 task、校验输入文件并输出计划创建的 rollout，不启动容器，也不调用模型 API。如需对比多个模型，可重复指定 `--model`，每个 task 将对每个模型各执行一次。
 
-### 5. 查看结果
+### 4. 查看结果
 
 ```bash
 roller view runs/quickstart
 ```
 
 打开终端输出的地址（默认 `http://127.0.0.1:17865`）。
+
+### Shell 补全
+
+Shell 补全正式发布前，请用原来的安装工具从 main 分支重新安装 Roller。
+
+```bash
+uv tool install --force "git+https://github.com/Valen-Team/Roller.git"  # uv
+python -m pip install --force-reinstall "git+https://github.com/Valen-Team/Roller.git"  # pip
+```
+
+按所用 shell 加载脚本。把对应命令写入 shell 配置文件，新会话就会自动加载：
+
+```bash
+eval "$(roller completion bash)"  # bash
+autoload -Uz compinit && compinit && eval "$(roller completion zsh)"  # zsh
+roller completion fish | source   # fish
+```
+
+补全范围包括子命令、选项和 `--harness`、`--bench`、`--format` 等固定取值。
 
 ### 长时间运行
 
@@ -473,6 +480,9 @@ ruff format --check
     </td>
     <td align="center">
       <a href="https://github.com/0xjoma"><img src="https://github.com/0xjoma.png?size=128" width="64" height="64" alt="0xjoma"><br><sub><b>0xjoma</b></sub></a>
+    </td>
+    <td align="center">
+      <a href="https://github.com/63896559"><img src="https://github.com/63896559.png?size=128" width="64" height="64" alt="63896559"><br><sub><b>63896559</b></sub></a>
     </td>
   </tr>
 </table>

@@ -161,19 +161,7 @@ mkdir roller-quickstart && cd roller-quickstart
 roller init                     # writes the example tasks and configuration templates
 ```
 
-### 2. Shell completion
-
-Roller prints completion scripts for bash, zsh and fish. Load the one for your shell; add the command to your shell profile to keep it:
-
-```bash
-eval "$(roller completion bash)"   # bash
-eval "$(roller completion zsh)"    # zsh
-roller completion fish > ~/.config/fish/completions/roller.fish
-```
-
-Completion covers subcommands, flags and fixed choices such as `--harness`, `--bench` and `--format`. It uses only the CLI's own parser, with no extra dependency.
-
-### 3. Model configuration
+### 2. Model configuration
 
 Copy the environment template, set `MY_PROXY_BASE_URL` and `MY_PROXY_API_KEY`, and export the variables to the current shell:
 
@@ -185,7 +173,7 @@ set -a; source examples/env/api.env; set +a
 
 In [`examples/config/openclaw/models.json`](examples/config/openclaw/models.json), set the model `id` to the model name used by the service. Commands reference a model as `<provider>/<id>`; with the example file, the model reference is `my-openai-proxy/my-model`. For services that support only `/chat/completions`, change `api` from `openai-responses` to `openai-completions`.
 
-### 4. Collection
+### 3. Collection
 
 ```bash
 roller collect \
@@ -198,13 +186,32 @@ roller collect \
 
 Add `--dry-run` first to parse the tasks, validate the input files and print the planned rollouts without starting containers or calling the model API. To compare models, repeat `--model`; each task then runs once per model.
 
-### 5. Viewer
+### 4. Viewer
 
 ```bash
 roller view runs/quickstart
 ```
 
 Open the URL printed in the terminal (default `http://127.0.0.1:17865`).
+
+### Shell completion
+
+To use shell completion before its first release, reinstall Roller from the main branch with your usual installer.
+
+```bash
+uv tool install --force "git+https://github.com/Valen-Team/Roller.git"  # uv
+python -m pip install --force-reinstall "git+https://github.com/Valen-Team/Roller.git"  # pip
+```
+
+Load the script for your shell. Add the corresponding command to your shell profile to load it in new sessions:
+
+```bash
+eval "$(roller completion bash)"  # bash
+autoload -Uz compinit && compinit && eval "$(roller completion zsh)"  # zsh
+roller completion fish | source   # fish
+```
+
+Completion covers subcommands, flags and fixed choices such as `--harness`, `--bench` and `--format`.
 
 ### Long runs
 
@@ -473,6 +480,9 @@ ruff format --check
     </td>
     <td align="center">
       <a href="https://github.com/0xjoma"><img src="https://github.com/0xjoma.png?size=128" width="64" height="64" alt="0xjoma"><br><sub><b>0xjoma</b></sub></a>
+    </td>
+    <td align="center">
+      <a href="https://github.com/63896559"><img src="https://github.com/63896559.png?size=128" width="64" height="64" alt="63896559"><br><sub><b>63896559</b></sub></a>
     </td>
   </tr>
 </table>

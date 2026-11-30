@@ -13,11 +13,10 @@ import argparse
 from collections.abc import Sequence
 
 SHELLS = ("bash", "zsh", "fish")
-_HIDDEN_COMMANDS = frozenset({"_complete"})
 
 
 def _parser() -> argparse.ArgumentParser:
-    # Imported lazily: parser.py builds the whole CLI tree.
+    # parser.py imports SHELLS from this module.
     from roller.cli.parser import _build_parser
 
     return _build_parser()
@@ -30,12 +29,10 @@ def _subcommands(parser: argparse.ArgumentParser) -> argparse._SubParsersAction 
     return None
 
 
-def visible_subcommands(parser: argparse.ArgumentParser | None = None) -> list[str]:
-    """Top-level command names, excluding the hidden completion helper."""
-    action = _subcommands(parser or _parser())
-    if action is None:
-        return []
-    return [name for name in action.choices if name not in _HIDDEN_COMMANDS]
+def visible_subcommands() -> list[str]:
+    """Top-level command names."""
+    action = _subcommands(_parser())
+    return list(action.choices) if action is not None else []
 
 
 def _option_strings(parser: argparse.ArgumentParser) -> list[str]:
@@ -51,64 +48,63 @@ def _action_for(parser: argparse.ArgumentParser, token: str) -> argparse.Action 
     for action in parser._actions:
         if token in action.option_strings:
             return action
+    if token.startswith("--") and parser.allow_abbrev:
+        matches = parser._get_option_tuples(token)
+        if len(matches) == 1:
+            return matches[0][0]
     return None
 
 
-def _positional_actions(parser: argparse.ArgumentParser) -> list[argparse.Action]:
-    return [
-        action
-        for action in parser._actions
-        if not action.option_strings
-        and not isinstance(action, argparse._SubParsersAction)
-    ]
+def _positional_choices(parser: argparse.ArgumentParser) -> list[str]:
+    for action in parser._actions:
+        if not action.option_strings and action.choices:
+            return [str(choice) for choice in action.choices]
+    return []
 
 
 def candidates(words: Sequence[str], current: str) -> list[str]:
     """Completion candidates for ``words`` (context) and ``current`` (typed word)."""
     parser = _parser()
-    commands = _subcommands(parser)
-    if not words:
-        return [*visible_subcommands(parser), *_option_strings(parser)]
-    if commands is None or words[0] not in commands.choices:
-        return []
+    while words and (commands := _subcommands(parser)) is not None:
+        if words[0] == "--":
+            words = words[1:]
+            if not words:
+                return list(commands.choices)
+        if words[0] not in commands.choices:
+            return []
+        parser = commands.choices[words[0]]
+        words = words[1:]
 
-    subparser = commands.choices[words[0]]
-    if words[0] == "bench" and len(words) == 1:
-        nested = _subcommands(subparser)
-        if nested is not None:
-            return list(nested.choices)
-
-    for word in reversed(words[1:]):
-        action = _action_for(subparser, word)
-        if action is not None and action.choices:
-            return [str(choice) for choice in action.choices]
-
+    if "--" in words:
+        return _positional_choices(parser) if len(words) == 1 else []
     if current.startswith("-"):
-        return _option_strings(subparser)
+        option, separator, _ = current.partition("=")
+        if separator:
+            action = _action_for(parser, option)
+            return (
+                [f"{option}={choice}" for choice in action.choices]
+                if action is not None and action.choices
+                else []
+            )
+        return _option_strings(parser)
+    if words:
+        action = _action_for(parser, words[-1])
+        return (
+            [str(choice) for choice in action.choices]
+            if action is not None and action.choices
+            else []
+        )
+    return _positional_choices(parser)
 
-    # Positional arguments with fixed choices (e.g. `roller completion <shell>`)
-    # must be offered as well; otherwise Tab stays empty for those commands.
-    supplied = sum(1 for word in words[1:] if not word.startswith("-"))
-    positionals = _positional_actions(subparser)
-    if supplied < len(positionals) and positionals[supplied].choices:
-        return [str(choice) for choice in positionals[supplied].choices]
 
-    if len(words) == 1:
-        nested = _subcommands(subparser)
-        result = list(nested.choices) if nested is not None else []
-        return [*result, *_option_strings(subparser)]
-    return []
-
-
-def script(shell: str, prog: str = "roller") -> str:
+def script(shell: str) -> str:
     """Return the shell integration script for ``shell``."""
     if shell not in SHELLS:
         raise ValueError(f"unsupported shell: {shell}")
-    subcommands = visible_subcommands()
-    subcommands_text = " ".join(subcommands)
+    subcommands_text = " ".join(visible_subcommands())
     if shell == "bash":
-        return f"""# Load with: eval \"$({prog} completion bash)\"
-_{prog}_completion() {{
+        return f"""# Load with: eval "$(roller completion bash)"
+_roller_completion() {{
     local cur="${{COMP_WORDS[COMP_CWORD]}}"
     local subs="{subcommands_text}"
     local top_opts="--version -h --help"
@@ -116,34 +112,57 @@ _{prog}_completion() {{
         COMPREPLY=( $(compgen -W "${{subs}} ${{top_opts}}" -- "${{cur}}") )
         return
     fi
+    local -a context=("${{COMP_WORDS[@]:1:COMP_CWORD-1}}")
+    local last=$((${{#context[@]}} - 1))
+    # Readline replaces only the value when '=' is a word break.
+    if [[ ${{context[last]}} == = ]]; then
+        unset "context[$last]"
+    elif [[ $cur == = ]]; then
+        cur=""
+    elif [[ $cur == --*=* && $cur != "$2" ]]; then
+        context+=("${{cur%%=*}}")
+        cur="$2"
+    fi
     local deeper
-    deeper=$({prog} _complete bash -- "${{COMP_WORDS[@]:1:COMP_CWORD-1}}" "${{cur}}")
+    deeper=$(roller _complete -- "${{context[@]}}" "$cur")
     COMPREPLY=( $(compgen -W "${{deeper}}" -- "${{cur}}") )
 }}
-complete -F _{prog}_completion {prog}
+complete -o default -F _roller_completion roller
 """
     if shell == "zsh":
-        return f"""#compdef {prog}
-# Load with: eval \"$({prog} completion zsh)\"
-_{prog}_completion() {{
+        return f"""#compdef roller
+# After compinit, load with: eval "$(roller completion zsh)"
+_roller_completion() {{
     local -a candidates
     local -a subs=({subcommands_text})
     local -a top_opts=(--version -h --help)
     if (( CURRENT <= 2 )); then
         candidates=( ${{subs}} ${{top_opts}} )
     else
-        candidates=( ${{(f)\"$({prog} _complete zsh -- ${{words[2,$CURRENT-1]}} ${{words[$CURRENT]}})\"}} )
+        candidates=( ${{(f)"$(roller _complete -- "${{(@)words[2,CURRENT-1]}}" "${{words[CURRENT]}}")"}} )
     fi
-    compadd -- ${{candidates}}
+    if ! compadd -- "${{candidates[@]}}"; then
+        compset -P 1 '--*='
+        _files
+    fi
 }}
-compdef _{prog}_completion {prog}
+compdef _roller_completion roller
 """
-    return f"""# Load with: {prog} completion fish > ~/.config/fish/completions/{prog}.fish
-set -l {prog}_subs {subcommands_text}
-complete -c {prog} -f
-complete -c {prog} -n '__fish_use_subcommand' -a \"${prog}_subs\"
-complete -c {prog} -n '__fish_use_subcommand' -l version -d 'show the Roller version'
-complete -c {prog} -f -a \"({prog} _complete fish -- (commandline -opc)[2..-1] (commandline -ct))\"
+    return f"""# Load with: roller completion fish | source
+function _roller_completion
+    set -l context (commandline -opc)
+    set -l current (commandline -ct)
+    set -l suggestions (roller _complete -- $context[2..-1] "$current")
+    if set -q suggestions[1]
+        printf '%s\\n' $suggestions
+    else
+        __fish_complete_path "$current"
+    end
+end
+complete -c roller -f -n '__fish_use_subcommand' -a '{subcommands_text}'
+complete -c roller -n '__fish_use_subcommand' -s h -l help -d 'show help'
+complete -c roller -n '__fish_use_subcommand' -l version -d 'show the Roller version'
+complete -c roller -f -n 'not __fish_use_subcommand' -a '(_roller_completion)'
 """
 
 
@@ -152,8 +171,7 @@ def _completion_script(args: argparse.Namespace) -> int:
     return 0
 
 
-def _complete(args: argparse.Namespace) -> int:
-    words = list(args.words)
+def _complete(words: Sequence[str]) -> int:
     current = words[-1] if words else ""
     for candidate in candidates(words[:-1], current):
         print(candidate)

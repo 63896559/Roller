@@ -388,8 +388,4 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     completion.add_argument("shell", choices=SHELLS, help="target shell")
 
-    complete = subparsers.add_parser("_complete", help=argparse.SUPPRESS)
-    complete.add_argument("shell", choices=SHELLS, help=argparse.SUPPRESS)
-    complete.add_argument("words", nargs="*", help=argparse.SUPPRESS)
-
     return parser
