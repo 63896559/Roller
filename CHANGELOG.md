@@ -7,6 +7,7 @@ Notable changes to Roller. Versions follow the tags of this repository and the `
 ### Added
 
 - `roller completion bash|zsh|fish` prints shell completion scripts for subcommands, flags and fixed choices such as `--harness`, `--bench` and `--format`, using the CLI's own argparse tree without extra dependencies.
+- `roller doctor --json` prints the same diagnostics as the text report as a JSON object on stdout, with the exit code unchanged, so scripts and CI jobs can read them.
 
 ### Changed
 

@@ -213,6 +213,8 @@ roller completion fish | source   # fish
 
 Completion covers subcommands, flags and fixed choices such as `--harness`, `--bench` and `--format`.
 
+`roller doctor --json` prints the same diagnostics as a JSON object on stdout, so scripts and CI jobs can read them.
+
 ### Long runs
 
 - **Progress.** Collection checks the required credentials up front, logs progress, ETA and heartbeats to `collect.log`, and stops dispatch after 10 consecutive errors (`--max-consecutive-errors 0` disables this).
