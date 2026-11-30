@@ -4,6 +4,10 @@ Notable changes to Roller. Versions follow the tags of this repository and the `
 
 ## Unreleased
 
+### Added
+
+- `roller completion bash|zsh|fish` prints shell completion scripts for subcommands, flags and fixed choices such as `--harness`, `--bench` and `--format`, using the CLI's own argparse tree without extra dependencies.
+
 ### Changed
 
 - `roller collect --help` lists the per-Harness overrides for mixed-Harness task files (`--<harness>-image`, `--<harness>-api-base`, `--<harness>-api-key-env`) and the per-Harness option groups in the order of the Harness registry, with one wording for each kind of override. Every flag, default and YAML key is the same.

@@ -16,6 +16,7 @@ from roller.atif import export_run
 from roller.cleanup import clean
 from roller.cli.bench import _bench
 from roller.cli.collect import _collect
+from roller.cli.completion import _complete, _completion_script
 from roller.cli.doctor import _doctor
 from roller.cli.parser import _build_parser
 from roller.docker_runtime import DockerRuntime
@@ -156,8 +157,12 @@ def _clean(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    if arguments[:2] == ["_complete", "--"]:
+        raise SystemExit(_complete(arguments[2:]))
+
     parser = _build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
     logging.basicConfig(
         level=getattr(logging, getattr(args, "log_level", "INFO")),
         format="%(asctime)s [%(levelname)s] %(message)s",
@@ -180,6 +185,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             exit_code = _clean(args)
         elif args.command == "doctor":
             exit_code = _doctor(args)
+        elif args.command == "completion":
+            exit_code = _completion_script(args)
         else:
             parser.error(f"unsupported command: {args.command}")
             return

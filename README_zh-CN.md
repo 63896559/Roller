@@ -194,6 +194,25 @@ roller view runs/quickstart
 
 打开终端输出的地址（默认 `http://127.0.0.1:17865`）。
 
+### Shell 补全
+
+Shell 补全正式发布前，请用原来的安装工具从 main 分支重新安装 Roller。
+
+```bash
+uv tool install --force "git+https://github.com/Valen-Team/Roller.git"  # uv
+python -m pip install --force-reinstall "git+https://github.com/Valen-Team/Roller.git"  # pip
+```
+
+按所用 shell 加载脚本。把对应命令写入 shell 配置文件，新会话就会自动加载：
+
+```bash
+eval "$(roller completion bash)"  # bash
+autoload -Uz compinit && compinit && eval "$(roller completion zsh)"  # zsh
+roller completion fish | source   # fish
+```
+
+补全范围包括子命令、选项和 `--harness`、`--bench`、`--format` 等固定取值。
+
 ### 长时间运行
 
 - **进度。** 采集开始前检查必要凭据，将进度、ETA 和心跳写入 `collect.log`，连续 10 个 error 后停止派发（`--max-consecutive-errors 0` 关闭）。
@@ -461,6 +480,9 @@ ruff format --check
     </td>
     <td align="center">
       <a href="https://github.com/0xjoma"><img src="https://github.com/0xjoma.png?size=128" width="64" height="64" alt="0xjoma"><br><sub><b>0xjoma</b></sub></a>
+    </td>
+    <td align="center">
+      <a href="https://github.com/63896559"><img src="https://github.com/63896559.png?size=128" width="64" height="64" alt="63896559"><br><sub><b>63896559</b></sub></a>
     </td>
   </tr>
 </table>

@@ -6,6 +6,7 @@ import argparse
 
 from roller import importer as importer_module
 from roller.benches import list_benches
+from roller.cli.completion import SHELLS
 from roller.harness_registry import (
     HARNESSES,
     api_overrides,
@@ -381,5 +382,10 @@ def _build_parser() -> argparse.ArgumentParser:
     for name, capability in HARNESSES.items():
         group = collect.add_argument_group(capability.title or capability.label)
         register_options(group, harness_options(name))
+
+    completion = subparsers.add_parser(
+        "completion", help="print a shell completion script"
+    )
+    completion.add_argument("shell", choices=SHELLS, help="target shell")
 
     return parser
