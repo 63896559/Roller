@@ -6,7 +6,7 @@ import argparse
 
 from roller import importer as importer_module
 from roller.benches import list_benches
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 from roller.harnesses import HARNESS_CLI_OPTIONS
 from roller.option_specs import (
     BENCH_SELECTION_OPTIONS,
@@ -327,7 +327,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     collect.add_argument(
         "--harness",
-        choices=HARNESS_NAMES,
+        choices=tuple(HARNESSES),
         default=None,
         help="default/override task-agent harness (task 'harness' is used when omitted)",
     )

@@ -5,12 +5,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 from roller.redaction import normalize_anthropic_base_url
 from roller.thinking import THINKING_LEVELS
 
 SCHEMA_VERSION = "roller.thinking-capabilities/v1"
-PROFILE_HARNESSES = frozenset(HARNESS_NAMES)
 
 
 def _endpoint(value: str | None, harness: str) -> str | None:
@@ -113,7 +112,7 @@ def load_thinking_capabilities(path: Path) -> ThinkingCapabilities:
         efforts = row.get("supported_efforts")
         if not isinstance(harness, str) or not harness.strip():
             raise ValueError(f"{label}.harness must be a non-empty string")
-        if harness not in PROFILE_HARNESSES:
+        if harness not in HARNESSES:
             raise ValueError(
                 f"{label}.harness has no capability-profile integration: {harness!r}"
             )

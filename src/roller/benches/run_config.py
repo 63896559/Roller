@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from roller.benches import get_bench
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 from roller.harnesses import HARNESS_API_PROTOCOL, HARNESS_CLI_OPTIONS
 from roller.option_specs import (
     BENCH_SELECTION_OPTIONS,
@@ -390,8 +390,8 @@ def load_bench_run_plan(
     benchmark_id = _required_string(benchmark, "id", "benchmark")
     benchmark_root = _required_string(benchmark, "root", "benchmark")
     harness_id = _required_string(harness, "id", "harness")
-    if harness_id not in HARNESS_NAMES:
-        raise ValueError(f"harness.id must be one of: {', '.join(HARNESS_NAMES)}")
+    if harness_id not in HARNESSES:
+        raise ValueError(f"harness.id must be one of: {', '.join(HARNESSES)}")
     model_id = _required_string(model, "id", "model")
     model_provider = _optional_string(model, "provider", "model")
     base_url = _optional_string(model, "base_url", "model")

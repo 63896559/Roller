@@ -17,7 +17,7 @@ from roller.actf import convert_openclaw_trace
 from roller.cli import _build_parser, _collect
 from roller.collector import CollectionConfig, Collector
 from roller.conversation import ConversationManager
-from roller.harness_registry import HARNESS_NAMES as HARNESSES
+from roller.harness_registry import HARNESSES
 from roller.harnesses.base import InteractiveHarness, InteractiveSession, TurnResult
 from roller.integrity import _validate_output_files, validate_resumable_sample
 from roller.models import HarnessResult, RunRequest, Task, UserSimulatorSpec

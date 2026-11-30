@@ -20,7 +20,7 @@ from roller.benches import get_bench
 from roller.bundles import BundlePolicy
 from roller.cleanup import remove_leftover_containers
 from roller.docker_runtime import DockerRuntime
-from roller.harness_registry import HARNESS_NAMES, HARNESSES
+from roller.harness_registry import HARNESSES
 from roller.harnesses.container import host_api_key, host_environment
 from roller.tasks import TaskFormatError, build_requests, load_tasks
 from roller.thinking import resolve_thinking
@@ -440,7 +440,7 @@ def resolve_tasks_and_requests(args: argparse.Namespace) -> TaskResolution:
         raise ValueError("--claude-capture-calls requires a Claude Code participant")
     cli_harness = args.harness
     args._cli_harness = cli_harness
-    args.harness = next(name for name in HARNESS_NAMES if name in agent_harnesses)
+    args.harness = next(name for name in HARNESSES if name in agent_harnesses)
     return TaskResolution(
         workspace=workspace,
         tasks_path=tasks_path,

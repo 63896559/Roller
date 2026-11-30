@@ -94,7 +94,6 @@ HARNESSES = {
         compaction_mode="stirrup",
     ),
 }
-HARNESS_NAMES = tuple(HARNESSES)
 
 
 def requires_cache_trace(harness: object) -> bool:

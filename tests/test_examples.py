@@ -16,7 +16,7 @@ from jsonschema import Draft202012Validator
 from roller.benches import BENCHES
 from roller.benches.run_config import load_bench_run_plan
 from roller.bundles import TaskBundleStore
-from roller.harness_registry import HARNESS_NAMES
+from roller.harness_registry import HARNESSES
 from roller.harnesses.openclaw_config import load_model_config
 from roller.tasks import load_tasks
 
@@ -218,7 +218,7 @@ class ExampleFilesTests(unittest.TestCase):
         )
         self.assertEqual(
             set(schema["properties"]["harness"]["properties"]["id"]["enum"]),
-            set(HARNESS_NAMES),
+            set(HARNESSES),
         )
 
     def _task_schema(self) -> dict:
@@ -230,7 +230,7 @@ class ExampleFilesTests(unittest.TestCase):
 
     def test_task_schema_tracks_registered_harnesses(self) -> None:
         schema = self._task_schema()
-        self.assertEqual(schema["$defs"]["harness"]["enum"], list(HARNESS_NAMES))
+        self.assertEqual(schema["$defs"]["harness"]["enum"], list(HARNESSES))
 
         def harness_enums(node, path=""):
             if isinstance(node, dict):
@@ -261,7 +261,7 @@ class ExampleFilesTests(unittest.TestCase):
             )
         )["tasks"]
         base = {"schema_version": "roller.task/v1", "id": "t", "prompt": "p"}
-        rows += [{**base, "harness": name} for name in HARNESS_NAMES]
+        rows += [{**base, "harness": name} for name in HARNESSES]
         rows += [
             {
                 **base,

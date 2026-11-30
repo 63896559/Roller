@@ -18,7 +18,7 @@ from roller.cli.preflight import (
     _validate_openclaw_models,
     _validate_thinking_requests,
 )
-from roller.harness_registry import HARNESS_NAMES, HARNESSES
+from roller.harness_registry import HARNESSES
 from roller.harnesses.claude_code_config import (
     DEFAULT_CLAUDE_CODE_IMAGE,
     ClaudeCodeConfig,
@@ -252,7 +252,7 @@ def build_harness_setup(
         claude_settings_content = claude_settings_path.read_bytes()
         claude_settings_sha256 = hashlib.sha256(claude_settings_content).hexdigest()
 
-    configs: dict[str, Any] = {name: None for name in HARNESS_NAMES}
+    configs: dict[str, Any] = {name: None for name in HARNESSES}
     container_user = None if args.container_user == "image" else args.container_user
 
     if "openclaw" in selected_harnesses:
